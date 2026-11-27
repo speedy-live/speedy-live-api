@@ -1,28 +1,38 @@
 # SPEEDY LIVE — Backend API
 
-This repository is reserved for the private backend/API and AI processing services.
+This is the staging FastAPI backend foundation. It is not a production-ready API.
 
-## Intended responsibilities
-- Authentication, account roles, email verification and authorization.
-- Private media upload, storage, retrieval and deletion.
-- Consent and privacy enforcement.
-- Job lifecycle, processing queues and engine adapters.
-- Portrait animation inference, later full-body inference.
-- Live-call signaling/streaming services and recording workflows.
-- Auditing, rate limits, quotas, monitoring and operational health.
+## Currently implemented on staging-organization
+- FastAPI application and health/readiness endpoints.
+- SQLite account records with salted PBKDF2-HMAC-SHA256 password hashes.
+- Customer registration, email verification tokens and sign-in.
+- 30-minute HS256 bearer tokens, with account status and role rechecked on protected requests.
+- Separate customer identity and administrator identity routes.
+- Trusted administrator provisioning through a controlled local script; no public admin signup endpoint.
+- Database-backed failed-login throttling (five failures in a 15-minute window trigger a 15-minute block).
+- Optional exact-origin CORS configuration.
+- GitHub Actions tests for account verification, login, role separation and throttling.
 
-## Security boundary
-The API is the security authority. It must verify the authenticated user and role on every protected request. Customer and admin routes/data must be separated server-side. Do not trust a role, owner ID, media ID, or permission supplied only by the browser.
+## Not implemented yet
+- Production database/migrations and backups.
+- Password reset, logout/token revocation, refresh tokens, MFA and comprehensive rate limiting for registration/resend/verification.
+- Durable email outbox, delivery retries and provider monitoring.
+- Private media upload/download/delete HTTP routes, consent records, malware scanning, encryption and retention enforcement.
+- Processing jobs, GPU scheduling, real portrait/full-body inference, qualified model loader.
+- WebRTC signaling/live calling, recording, playback and download.
+- Complete administrator dashboard endpoints, audit trail, customer support and operational controls.
+- Production deployment configuration and security review.
 
-Never commit secrets, customer photos/audio/video, database files, model weights, private keys, or production data.
+## Important deployment restrictions
+- Do not expose this staging API to real customers.
+- Configure `SPEEDY_JWT_SECRET` (at least 32 characters) and SMTP values only as hosting secrets; never commit them.
+- Set `SPEEDY_ALLOWED_ORIGINS` to exact HTTPS frontend origins.
+- SQLite is suitable only for this initial staging foundation, not a multi-instance production service.
+- Admin provisioning script must be run only by a trusted operator on a controlled host.
+- The repositories are intentionally public; never commit credentials, private customer data, photos, audio/video, databases or model weights.
 
-## Source preservation and migration status
-The existing backend foundation remains in the original repository, branch `ai-backend-foundation`. It includes FastAPI authentication foundations, engine contracts, consent/media storage services and tests. It is not yet a complete production API: media service HTTP routes/auth integration, durable production storage, background deletion worker, operational controls and real model inference remain unfinished.
-
-The current repository is public. For that reason, backend source code is deliberately NOT copied here until this repository is made private and its visibility is verified. Do not deploy this repository as a working API yet.
+## Source history
+The original repository branch inspected during the source reconciliation contained research documents and a browser movement prototype, not the previously described FastAPI backend files. This API foundation is therefore being developed explicitly on this repository's staging branch rather than claiming an unverified migration.
 
 ## Hosting
-The Python/FastAPI backend is a separate service; Cloudflare Pages is not a Python inference host. GPU hosting/model installation is a separate decision and must not incur cost without explicit approval.
-
-## Deployment policy
-Use an isolated staging API first. Production remains untouched until tests, security review, privacy controls and owner approval are complete.
+The Python/FastAPI backend is a separate service. Cloudflare Pages hosts static frontends, not Python inference. GPU/model hosting requires a separate cost and licensing decision.
