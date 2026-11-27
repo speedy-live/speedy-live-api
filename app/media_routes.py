@@ -1,12 +1,10 @@
 """Customer-owned private photo endpoints."""
-import os
 from pathlib import PurePath
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 
 from .security import current_account
-from .config import MAX_UPLOAD_BYTES
 from . import media_service, media_storage
 from .media_validation import validate_image
 
@@ -14,10 +12,12 @@ router = APIRouter(prefix="/media", tags=["private media"])
 
 
 def public_asset(asset: dict) -> dict:
-    return {k: asset[k] for k in (
+    result = {k: asset[k] for k in (
         "id", "original_filename", "mime_type", "byte_size", "sha256",
-        "created_at", "deleted_at", "consent_active"
+        "created_at", "deleted_at"
     )}
+    result["consent_active"] = bool(asset["consent_active"])
+    return result
 
 
 @router.post("", status_code=201)
