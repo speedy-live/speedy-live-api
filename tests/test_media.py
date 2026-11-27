@@ -1,4 +1,6 @@
 import io
+import stat
+from pathlib import Path
 import pytest
 from PIL import Image
 from fastapi.testclient import TestClient
@@ -43,6 +45,11 @@ def test_customer_can_upload_list_read_and_delete_only_own_media(media_client):
     media = upload.json()
     assert media["consent_active"] is True
     assert "storage_key" not in media
+    root = Path(media_storage.PRIVATE_MEDIA_DIR)
+    assert stat.S_IMODE(root.stat().st_mode) == 0o700
+    stored_files = list(root.rglob("*.bin"))
+    assert len(stored_files) == 1
+    assert stat.S_IMODE(stored_files[0].stat().st_mode) == 0o600
     media_id = media["id"]
 
     listing = client.get("/media", headers=headers)
