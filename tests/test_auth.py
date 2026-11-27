@@ -40,6 +40,10 @@ def test_registration_verification_login_and_customer_cannot_access_admin(client
     assert http.get("/auth/me", headers=headers).status_code == 200
     assert http.get("/admin/auth/me", headers=headers).status_code == 403
 
+    logout = http.post("/auth/logout", headers=headers)
+    assert logout.status_code == 200
+    assert http.get("/auth/me", headers=headers).status_code == 401
+
 
 def test_unverified_customer_cannot_login(client):
     http, _ = client
