@@ -86,3 +86,29 @@ def test_customer_cannot_read_another_customers_photo(media_client, tmp_path, mo
     second_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
     assert client.get(f"/media/{media_id}", headers=second_headers).status_code == 404
     assert client.get(f"/media/{media_id}/content", headers=second_headers).status_code == 404
+
+
+def test_admin_cannot_use_customer_media_endpoints(media_client):
+    client, _ = media_client
+    admin = account_store.create_trusted_admin("media-admin@example.com", "admin-long-password")
+    with account_store.connect() as db:
+        db.execute("UPDATE accounts SET is_verified=1 WHERE id=?", (admin["id"],))
+    login = client.post("/auth/login", json={
+        "email": "media-admin@example.com", "password": "admin-long-password"
+    })
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    assert client.get("/media", headers=headers).status_code == 403
+    assert client.post(
+        "/media", headers=headers,
+        files={"file": ("portrait.png", image_bytes(), "image/png")},
+        data={"consent": "true"},
+    ).status_code == 403
+
+
+def test_private_media_endpoints_require_authentication(media_client):
+    client, _ = media_client
+    assert client.get("/media").status_code == 401
+    assert client.post(
+        "/media", files={"file": ("portrait.png", image_bytes(), "image/png")},
+        data={"consent": "true"},
+    ).status_code == 401
