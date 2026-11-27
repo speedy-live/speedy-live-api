@@ -11,6 +11,10 @@ This document records the intended Cloudflare-native deployment. It does not cre
 - Private photo objects: R2 bucket binding `MEDIA`; the bucket must not be public.
 - Deletion/processing work: Cloudflare Queues or Workflows, with retry and dead-letter handling.
 
+## Cloudflare runtime adapters
+
+Request-scoped asynchronous D1 and private R2 adapter modules are now present at `app/cloudflare_d1.py` and `app/cloudflare_media_storage.py`. Contract tests are in `tests/test_cloudflare_adapters.py`. They are isolated adapters only: current authentication/media routes still use SQLite and local filesystem storage. Do not add a Worker entrypoint or deploy until those routes are refactored to use the request-scoped bindings and the migration tests pass.
+
 ## Initial D1 schema
 
 A D1-compatible initial schema is prepared at `migrations/0001_initial.sql`. It defines accounts, email verification, login throttling, token revocation, per-photo consent, media metadata and the deletion queue. It is a schema migration only; the application repository still uses SQLite locally and has not yet been switched to D1.
