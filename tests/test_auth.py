@@ -61,3 +61,30 @@ def test_expired_or_unknown_verification_token_is_rejected(client):
 def test_admin_route_requires_authentication(client):
     http, _ = client
     assert http.get("/admin/auth/me").status_code == 401
+
+
+def test_repeated_bad_passwords_are_throttled(client):
+    http, _ = client
+    for _ in range(5):
+        response = http.post("/auth/login", json={
+            "email": "nobody@example.com", "password": "wrong-password"
+        })
+        assert response.status_code == 401
+    blocked = http.post("/auth/login", json={
+        "email": "nobody@example.com", "password": "wrong-password"
+    })
+    assert blocked.status_code == 429
+
+
+def test_trusted_admin_can_access_admin_identity_but_not_customer_identity(client):
+    http, _ = client
+    account = account_store.create_trusted_admin("operator@example.com", "a-very-long-password")
+    with account_store.connect() as db:
+        db.execute("UPDATE accounts SET is_verified=1 WHERE id=?", (account["id"],))
+    login = http.post("/auth/login", json={
+        "email": "operator@example.com", "password": "a-very-long-password"
+    })
+    assert login.status_code == 200
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    assert http.get("/admin/auth/me", headers=headers).status_code == 200
+    assert http.get("/auth/me", headers=headers).status_code == 403
