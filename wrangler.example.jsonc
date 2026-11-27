@@ -25,6 +25,15 @@
         "binding": "MEDIA_DELETIONS",
         "queue": "speedy-live-media-deletions-staging"
       }
+    ],
+    "consumers": [
+      {
+        "queue": "speedy-live-media-deletions-staging",
+        "max_batch_size": 10,
+        "max_batch_timeout": 5,
+        "max_retries": 5,
+        "dead_letter_queue": "speedy-live-media-deletions-dlq-staging"
+      }
     ]
   },
   "observability": {
