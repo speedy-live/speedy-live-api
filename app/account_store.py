@@ -72,6 +72,14 @@ def init_db() -> None:
             revoked_at TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_media_consent_asset ON media_consent_events(media_id);
+        CREATE TABLE IF NOT EXISTS media_deletion_queue (
+            media_id TEXT PRIMARY KEY,
+            storage_key TEXT NOT NULL,
+            requested_at TEXT NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            completed_at TEXT,
+            last_error TEXT
+        );
         """)
 
 
