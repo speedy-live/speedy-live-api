@@ -80,7 +80,7 @@ def readiness() -> dict[str, object]:
         "animation_engine": {"available": False, "qualified": False,
             "message": "No production animation model or inference adapter is installed."},
         "customer_authentication": "staging_only",
-        "private_media": "not_implemented",
+        "private_media": "staging_local_filesystem_only",
         "live_calling": "not_implemented",
         "recording": "not_implemented",
     }
