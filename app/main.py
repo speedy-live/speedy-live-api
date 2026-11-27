@@ -8,7 +8,8 @@ from pydantic import BaseModel, Field
 from . import account_store
 from .account_store import (
     consume_email_token, create_account, get_account_by_email,
-    init_db, issue_email_token, verify_password, login_is_blocked,\n    record_login_failure, clear_login_failures,
+    init_db, issue_email_token, verify_password, login_is_blocked,
+    record_login_failure, clear_login_failures,
 )
 from .email_delivery import send_verification_email
 from .security import admin_account, current_account, issue_access_token
