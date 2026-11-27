@@ -42,12 +42,12 @@ async def upload_photo(
 
 
 @router.get("")
-def list_photos(account: dict = Depends(current_account)):
+def list_photos(account: dict = Depends(customer_account)):
     return {"items": [public_asset(item) for item in media_service.list_assets(account["id"])]}
 
 
 @router.get("/{media_id}")
-def get_photo(media_id: str, account: dict = Depends(current_account)):
+def get_photo(media_id: str, account: dict = Depends(customer_account)):
     asset = media_service.get_asset(account["id"], media_id)
     if not asset or asset["deleted_at"]:
         raise HTTPException(status_code=404, detail="Photo not found")
@@ -55,7 +55,7 @@ def get_photo(media_id: str, account: dict = Depends(current_account)):
 
 
 @router.get("/{media_id}/content")
-def get_photo_content(media_id: str, account: dict = Depends(current_account)):
+def get_photo_content(media_id: str, account: dict = Depends(customer_account)):
     asset = media_service.get_asset(account["id"], media_id)
     if not asset or asset["deleted_at"] or not asset["consent_active"]:
         raise HTTPException(status_code=404, detail="Photo not found")
@@ -75,7 +75,7 @@ def get_photo_content(media_id: str, account: dict = Depends(current_account)):
 
 
 @router.delete("/{media_id}")
-def delete_photo(media_id: str, account: dict = Depends(current_account)):
+def delete_photo(media_id: str, account: dict = Depends(customer_account)):
     if not media_service.delete_asset(account["id"], media_id):
         raise HTTPException(status_code=404, detail="Photo not found")
     return {"message": "Photo deleted and processing consent withdrawn."}
