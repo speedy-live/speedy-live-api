@@ -8,6 +8,7 @@ This is the staging FastAPI backend foundation. It is not a production-ready API
 - Customer registration, email verification tokens and sign-in.
 - 30-minute HS256 bearer tokens, with account status and role rechecked on protected requests.
 - Separate customer identity and administrator identity routes.
+- Logout endpoint with persistent access-token revocation; revoked JWTs are rejected.
 - Trusted administrator provisioning through a controlled local script; no public admin signup endpoint.
 - Database-backed failed-login throttling (five failures in a 15-minute window trigger a 15-minute block).
 - Optional exact-origin CORS configuration.
