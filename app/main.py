@@ -9,10 +9,11 @@ from . import account_store
 from .account_store import (
     consume_email_token, create_account, get_account_by_email,
     init_db, issue_email_token, verify_password, login_is_blocked,
-    record_login_failure, clear_login_failures,
+    record_login_failure, clear_login_failures, revoke_token,
 )
 from .email_delivery import send_verification_email
-from .security import admin_account, current_account, issue_access_token
+from .security import admin_account, current_account, issue_access_token, bearer, decode_access_token
+from fastapi.security import HTTPAuthorizationCredentials
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -133,6 +134,15 @@ def login(data: LoginInput, request: Request):
     clear_login_failures(email, client_ip)
     return {"access_token": issue_access_token(account), "token_type": "bearer",
             "account": public_account(account)}
+
+@app.post("/auth/logout", tags=["authentication"])
+def logout(credentials: HTTPAuthorizationCredentials = Depends(bearer)):
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    claims = decode_access_token(credentials.credentials)
+    revoke_token(claims["jti"], int(claims["exp"]))
+    return {"message": "Signed out successfully."}
+
 
 @app.get("/auth/me", tags=["authentication"])
 def customer_me(account: dict = Depends(current_account)):
