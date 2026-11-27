@@ -50,6 +50,28 @@ def init_db() -> None:
             expires_at TEXT NOT NULL,
             revoked_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS media_assets (
+            id TEXT PRIMARY KEY,
+            account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+            storage_key TEXT NOT NULL UNIQUE,
+            original_filename TEXT NOT NULL,
+            mime_type TEXT NOT NULL,
+            byte_size INTEGER NOT NULL,
+            sha256 TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            deleted_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_media_assets_account ON media_assets(account_id, created_at);
+        CREATE TABLE IF NOT EXISTS media_consent_events (
+            id TEXT PRIMARY KEY,
+            account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+            media_id TEXT NOT NULL REFERENCES media_assets(id) ON DELETE CASCADE,
+            consent_version TEXT NOT NULL,
+            purpose TEXT NOT NULL,
+            accepted_at TEXT NOT NULL,
+            revoked_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_media_consent_asset ON media_consent_events(media_id);
         """)
 
 
