@@ -16,9 +16,6 @@ def send_verification_email(recipient: str, token: str) -> None:
     message["Subject"] = "Verify your SPEEDY LIVE account"
     message["From"] = sender
     message["To"] = recipient
-    base = os.getenv("SPEEDY_CUSTOMER_URL", "").rstrip("/")
-    if not base.startswith("https://"):
-        raise RuntimeError("SPEEDY_CUSTOMER_URL must be an HTTPS URL")
     message.set_content(
         "Welcome to SPEEDY LIVE.\n\n"
         f"Verify your email using this one-time code: {token}\n"
