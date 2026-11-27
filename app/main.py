@@ -14,6 +14,7 @@ from .account_store import (
 from .email_delivery import send_verification_email
 from .security import admin_account, current_account, issue_access_token, bearer, decode_access_token
 from fastapi.security import HTTPAuthorizationCredentials
+from .media_routes import router as media_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -41,6 +42,8 @@ if _allowed_origins:
         allow_methods=["GET", "POST", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
     )
+
+app.include_router(media_router)
 
 class RegisterInput(BaseModel):
     email: str = Field(min_length=5, max_length=254)
