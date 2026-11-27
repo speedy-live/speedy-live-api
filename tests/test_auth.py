@@ -113,3 +113,21 @@ def test_verification_resend_is_throttled(client):
     })
     assert second.status_code == 200
     assert sent["token"] == resent_token
+
+
+def test_verification_resend_bad_passwords_are_throttled(client):
+    http, sent = client
+    http.post("/auth/register", json={
+        "email": "resend-lock@example.com", "password": "a-very-long-password"
+    })
+    original_token = sent["token"]
+    for _ in range(5):
+        response = http.post("/auth/resend-verification", json={
+            "email": "resend-lock@example.com", "password": "incorrect-password"
+        })
+        assert response.status_code == 200
+    # Correct credentials are still held by the cooldown after repeated failures.
+    http.post("/auth/resend-verification", json={
+        "email": "resend-lock@example.com", "password": "a-very-long-password"
+    })
+    assert sent["token"] == original_token
