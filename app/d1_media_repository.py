@@ -80,6 +80,13 @@ class D1MediaRepository:
         ])
         return True
 
+    async def get_pending_deletion(self, media_id: str):
+        return await self.db.first(
+            """SELECT media_id,storage_key,attempts FROM media_deletion_queue
+               WHERE media_id=? AND completed_at IS NULL""",
+            (media_id,),
+        )
+
     async def pending_deletions(self, limit: int = 50) -> list[dict]:
         return await self.db.all(
             """SELECT media_id,storage_key,attempts FROM media_deletion_queue
