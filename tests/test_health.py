@@ -18,4 +18,4 @@ def test_readiness_does_not_claim_unbuilt_capabilities():
     assert body["status"] == "not_ready_for_customer_workloads"
     assert body["animation_engine"]["available"] is False
     assert body["animation_engine"]["qualified"] is False
-    assert body["customer_authentication"] == "not_implemented"
+    assert body["customer_authentication"] == "staging_only"
