@@ -9,6 +9,7 @@ from .config import PRIVATE_MEDIA_DIR
 def _root() -> Path:
     root = Path(PRIVATE_MEDIA_DIR).expanduser().resolve()
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(root, 0o700)
     return root
 
 
@@ -19,6 +20,7 @@ def save_private(data: bytes) -> str:
     if root not in target.parents:
         raise ValueError("Invalid storage key")
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(target.parent, 0o700)
     temporary = target.with_suffix(".tmp")
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
