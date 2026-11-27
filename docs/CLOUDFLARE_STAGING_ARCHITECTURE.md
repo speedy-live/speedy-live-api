@@ -11,6 +11,10 @@ This document records the intended Cloudflare-native deployment. It does not cre
 - Private photo objects: R2 bucket binding `MEDIA`; the bucket must not be public.
 - Deletion/processing work: Cloudflare Queues or Workflows, with retry and dead-letter handling.
 
+## Initial D1 schema
+
+A D1-compatible initial schema is prepared at `migrations/0001_initial.sql`. It defines accounts, email verification, login throttling, token revocation, per-photo consent, media metadata and the deletion queue. It is a schema migration only; the application repository still uses SQLite locally and has not yet been switched to D1.
+
 ## Required migration before deploying the API
 
 The currently passing API staging implementation uses local SQLite and a private local filesystem directory. Neither is the final durable Worker storage design. Do not deploy it to Workers and do not accept real customer photos on it.
