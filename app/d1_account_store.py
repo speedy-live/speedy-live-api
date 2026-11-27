@@ -60,19 +60,17 @@ class D1AccountStore:
 
     async def consume_email_token(self, raw: str) -> bool:
         digest = hashlib.sha256(raw.encode()).hexdigest()
-        row = await self.db.first(
-            "SELECT account_id,expires_at FROM email_tokens WHERE token_hash=?", (digest,)
-        )
-        if not row or datetime.fromisoformat(row["expires_at"]) <= _now():
-            if row:
-                await self.db.run("DELETE FROM email_tokens WHERE token_hash=?", (digest,))
-            return False
-        # The batch keeps token consumption and account verification together.
-        await self.db.batch([
+        current = _now().isoformat()
+        # Verify and consume in one D1 batch. The conditional subquery means
+        # concurrent requests cannot both redeem the same one-time token.
+        results = await self.db.batch([
+            ("""UPDATE accounts SET is_verified=1
+                WHERE id=(SELECT account_id FROM email_tokens
+                          WHERE token_hash=? AND expires_at>?)""",
+             (digest, current)),
             ("DELETE FROM email_tokens WHERE token_hash=?", (digest,)),
-            ("UPDATE accounts SET is_verified=1 WHERE id=?", (row["account_id"],)),
         ])
-        return True
+        return bool(results and results[0]["changes"] > 0)
 
     async def login_is_blocked(self, email: str, ip_address: str) -> bool:
         identity = account_store._login_identity(email, ip_address)
