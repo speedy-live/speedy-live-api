@@ -2,13 +2,13 @@
 from contextlib import asynccontextmanager
 import re
 
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from . import account_store
 from .account_store import (
     consume_email_token, create_account, get_account_by_email,
-    init_db, issue_email_token, verify_password,
+    init_db, issue_email_token, verify_password, login_is_blocked,\n    record_login_failure, clear_login_failures,
 )
 from .email_delivery import send_verification_email
 from .security import admin_account, current_account, issue_access_token
@@ -118,13 +118,18 @@ def resend_verification(data: LoginInput):
     return {"message": "If the account needs verification, a new email will be sent."}
 
 @app.post("/auth/login", tags=["authentication"])
-def login(data: LoginInput):
+def login(data: LoginInput, request: Request):
     email = normalized_email(data.email)
+    client_ip = request.client.host if request.client else "unknown"
+    if login_is_blocked(email, client_ip):
+        raise HTTPException(status_code=429, detail="Too many failed attempts. Try again in 15 minutes.")
     account = get_account_by_email(email)
     if not account or not account["is_active"] or not verify_password(account, data.password):
+        record_login_failure(email, client_ip)
         raise HTTPException(status_code=401, detail="Email or password is incorrect")
     if not account["is_verified"]:
         raise HTTPException(status_code=403, detail="Please verify your email before signing in")
+    clear_login_failures(email, client_ip)
     return {"access_token": issue_access_token(account), "token_type": "bearer",
             "account": public_account(account)}
 
