@@ -1,0 +1,80 @@
+import pytest
+
+from app.d1_account_store import D1AccountStore
+
+
+class Statement:
+    def __init__(self, sql, calls):
+        self.sql, self.calls, self.params = sql, calls, ()
+
+    def bind(self, *params):
+        self.params = params
+        return self
+
+    async def first(self):
+        self.calls.append(("first", self.sql, self.params))
+        return None
+
+    async def all(self):
+        self.calls.append(("all", self.sql, self.params))
+        return {"results": []}
+
+    async def run(self):
+        self.calls.append(("run", self.sql, self.params))
+        return {"success": True, "meta": {"changes": 1}}
+
+
+class FakeD1:
+    def __init__(self):
+        self.calls = []
+
+    def prepare(self, sql):
+        return Statement(sql, self.calls)
+
+    async def batch(self, statements):
+        self.calls.append(("batch", [(s.sql, s.params) for s in statements]))
+        return [{"success": True, "meta": {"changes": 1}} for _ in statements]
+
+
+@pytest.mark.asyncio
+async def test_d1_account_create_stores_password_hash_not_plaintext():
+    binding = FakeD1()
+    store = D1AccountStore(binding)
+    account = await store.create("TEST@example.com", "a-long-password")
+    assert account["email"] == "test@example.com"
+    assert account["role"] == "customer"
+    sql, params = binding.calls[-1][1], binding.calls[-1][2]
+    assert "INSERT INTO accounts" in sql
+    assert params[1] == "test@example.com"
+    assert params[2] != "a-long-password"
+    assert len(params[3]) == 64
+
+
+@pytest.mark.asyncio
+async def test_d1_account_email_token_is_hashed_and_single_use_conditioned():
+    binding = FakeD1()
+    store = D1AccountStore(binding)
+    token = await store.issue_email_token("customer-1")
+    assert len(token) > 30
+    batch = [call for call in binding.calls if call[0] == "batch"][-1][1]
+    insert_sql, insert_params = batch[1]
+    assert "INSERT INTO email_tokens" in insert_sql
+    assert insert_params[0] != token
+    assert len(insert_params[0]) == 64
+
+    assert await store.consume_email_token(token) is True
+    consume_batch = [call for call in binding.calls if call[0] == "batch"][-1][1]
+    assert "WHERE id=(SELECT account_id FROM email_tokens" in consume_batch[0][0]
+    assert "expires_at>?" in consume_batch[0][0]
+    assert "DELETE FROM email_tokens" in consume_batch[1][0]
+
+
+@pytest.mark.asyncio
+async def test_d1_account_revocation_and_login_throttle_use_bound_parameters():
+    binding = FakeD1()
+    store = D1AccountStore(binding)
+    await store.record_login_failure("user@example.com", "192.0.2.1")
+    await store.clear_login_failures("user@example.com", "192.0.2.1")
+    await store.revoke_token("token-id", 1900000000)
+    assert await store.token_is_revoked("token-id") is False
+    assert all("?" in call[1] for call in binding.calls if call[0] in ("run", "first"))
