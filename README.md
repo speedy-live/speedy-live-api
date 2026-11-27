@@ -9,6 +9,9 @@ This is the staging FastAPI backend foundation. It is not a production-ready API
 - 30-minute HS256 bearer tokens, with account status and role rechecked on protected requests.
 - Separate customer identity and administrator identity routes.
 - Logout endpoint with persistent access-token revocation; revoked JWTs are rejected.
+- Authenticated customer-only photo upload/list/metadata/content/delete endpoints.
+- Explicit per-photo consent, image validation and private local staging storage.
+- Retryable private-media deletion queue and operator-run cleanup script.
 - Trusted administrator provisioning through a controlled local script; no public admin signup endpoint.
 - Database-backed failed-login throttling (five failures in a 15-minute window trigger a 15-minute block).
 - Optional exact-origin CORS configuration.
@@ -18,7 +21,7 @@ This is the staging FastAPI backend foundation. It is not a production-ready API
 - Production database/migrations and backups.
 - Password reset, logout/token revocation, refresh tokens, MFA and comprehensive rate limiting for registration/resend/verification.
 - Durable email outbox, delivery retries and provider monitoring.
-- Private media upload/download/delete HTTP routes, consent records, malware scanning, encryption and retention enforcement.
+- Durable shared object storage, encryption at rest, malware scanning, quotas and automated retention/deletion scheduling.
 - Processing jobs, GPU scheduling, real portrait/full-body inference, qualified model loader.
 - WebRTC signaling/live calling, recording, playback and download.
 - Complete administrator dashboard endpoints, audit trail, customer support and operational controls.
