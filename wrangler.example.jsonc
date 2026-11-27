@@ -1,0 +1,33 @@
+# Example only. Copy to wrangler.jsonc after the staging resources are created.
+# Do not deploy until the app has been migrated from SQLite/local files to D1/R2.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "speedy-live-api-staging",
+  "main": "worker.py",
+  "compatibility_date": "2026-11-27",
+  "compatibility_flags": ["python_workers"],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "speedy-live-staging-db",
+      "database_id": "REPLACE_WITH_STAGING_D1_DATABASE_ID"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "speedy-live-staging-media"
+    }
+  ],
+  "queues": {
+    "producers": [
+      {
+        "binding": "MEDIA_DELETIONS",
+        "queue": "speedy-live-media-deletions-staging"
+      }
+    ]
+  },
+  "observability": {
+    "enabled": true
+  }
+}
