@@ -4,7 +4,7 @@ from pathlib import PurePath
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 
-from .security import current_account
+from .security import customer_account
 from .config import MAX_UPLOAD_BYTES
 from . import media_service, media_storage
 from .media_validation import validate_image
@@ -25,7 +25,7 @@ def public_asset(asset: dict) -> dict:
 async def upload_photo(
     file: UploadFile = File(...),
     consent: bool = Form(...),
-    account: dict = Depends(current_account),
+    account: dict = Depends(customer_account),
 ):
     if not consent:
         raise HTTPException(status_code=400, detail="Explicit photo-processing consent is required.")
