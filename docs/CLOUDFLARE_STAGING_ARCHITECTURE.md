@@ -15,6 +15,8 @@ This document records the intended Cloudflare-native deployment. It does not cre
 
 Request-scoped asynchronous D1 and private R2 adapter modules are now present at `app/cloudflare_d1.py` and `app/cloudflare_media_storage.py`. Contract tests are in `tests/test_cloudflare_adapters.py`. They are isolated adapters only: current authentication/media routes still use SQLite and local filesystem storage. Do not add a Worker entrypoint or deploy until those routes are refactored to use the request-scoped bindings and the migration tests pass.
 
+A FastAPI/Queue Worker entrypoint scaffold now exists at `worker.py`. Its Queue handler consumes deletion messages, uses D1 to resolve the opaque object key, deletes from R2, records completion, and retries transient failures. The example Wrangler configuration includes a bounded consumer and dead-letter queue. The entrypoint is deliberately not yet deployable because the HTTP app still uses local SQLite/filesystem storage and SMTP sockets; those must be replaced before enabling it.
+
 ## Initial D1 schema
 
 A D1-compatible initial schema is prepared at `migrations/0001_initial.sql`. It defines accounts, email verification, login throttling, token revocation, per-photo consent, media metadata and the deletion queue. It is a schema migration only; the application repository still uses SQLite locally and has not yet been switched to D1.
@@ -27,7 +29,7 @@ Before API deployment:
 1. Replace the SQLite account/media store with an asynchronous D1 repository.
 2. Replace local file storage with a private R2 adapter.
 3. Move deletion retries to a durable Queue/Workflow consumer.
-4. Configure JWT and SMTP secrets as Worker secrets, never source files or VITE_ variables.
+4. Configure JWT secrets as Worker secrets. Replace the current SMTP/smtplib sender with an approved Workers-compatible email provider adapter before enabling registration; SMTP sockets are not supported by the Worker runtime. Never put secrets in source files or VITE_ variables.
 5. Apply D1 migrations and indexes.
 6. Configure exact customer/admin CORS origins.
 7. Test registration, verification, role separation, photo ownership, consent withdrawal, deletion retries and failure handling against Cloudflare local bindings.
