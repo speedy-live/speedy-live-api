@@ -39,6 +39,12 @@ def init_db() -> None:
             created_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_email_tokens_account ON email_tokens(account_id);
+        CREATE TABLE IF NOT EXISTS login_attempts (
+            identity_hash TEXT PRIMARY KEY,
+            failed_count INTEGER NOT NULL,
+            window_started_at TEXT NOT NULL,
+            blocked_until TEXT
+        );
         """)
 
 
@@ -109,3 +115,40 @@ def consume_email_token(raw: str) -> bool:
 def create_trusted_admin(email: str, password: str) -> dict:
     """Provisioned only by an operator-controlled local command, never an HTTP route."""
     return create_account(email, password, role="admin")
+
+def _login_identity(email: str, ip_address: str) -> str:
+    return hashlib.sha256((email.lower() + "|" + ip_address).encode()).hexdigest()
+
+
+def login_is_blocked(email: str, ip_address: str) -> bool:
+    identity = _login_identity(email, ip_address)
+    with connect() as db:
+        row = db.execute("SELECT blocked_until FROM login_attempts WHERE identity_hash=?", (identity,)).fetchone()
+    return bool(row and row["blocked_until"] and datetime.fromisoformat(row["blocked_until"]) > now())
+
+
+def record_login_failure(email: str, ip_address: str) -> None:
+    identity = _login_identity(email, ip_address)
+    current = now()
+    with connect() as db:
+        row = db.execute("SELECT failed_count,window_started_at,blocked_until FROM login_attempts WHERE identity_hash=?", (identity,)).fetchone()
+        if not row or datetime.fromisoformat(row["window_started_at"]) < current - timedelta(minutes=15):
+            db.execute(
+                "INSERT OR REPLACE INTO login_attempts(identity_hash,failed_count,window_started_at,blocked_until) VALUES(?,1,?,NULL)",
+                (identity, current.isoformat()),
+            )
+            return
+        if row["blocked_until"] and datetime.fromisoformat(row["blocked_until"]) > current:
+            return
+        count = int(row["failed_count"]) + 1
+        blocked_until = (current + timedelta(minutes=15)).isoformat() if count >= 5 else None
+        db.execute(
+            "UPDATE login_attempts SET failed_count=?,blocked_until=? WHERE identity_hash=?",
+            (count, blocked_until, identity),
+        )
+
+
+def clear_login_failures(email: str, ip_address: str) -> None:
+    identity = _login_identity(email, ip_address)
+    with connect() as db:
+        db.execute("DELETE FROM login_attempts WHERE identity_hash=?", (identity,))
