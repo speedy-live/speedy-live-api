@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 
 from .security import current_account
+from .config import MAX_UPLOAD_BYTES
 from . import media_service, media_storage
 from .media_validation import validate_image
 
