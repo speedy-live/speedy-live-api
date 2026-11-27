@@ -50,6 +50,12 @@ def init_db() -> None:
             expires_at TEXT NOT NULL,
             revoked_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS verification_resend_limits (
+            account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+            window_started_at TEXT NOT NULL,
+            sent_count INTEGER NOT NULL,
+            last_sent_at TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS media_assets (
             id TEXT PRIMARY KEY,
             account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -206,3 +212,28 @@ def cleanup_expired_revocations() -> int:
     with connect() as db:
         cursor = db.execute("DELETE FROM revoked_tokens WHERE expires_at<=?", (now().isoformat(),))
         return cursor.rowcount
+
+
+def allow_verification_resend(account_id: str) -> bool:
+    current = now()
+    with connect() as db:
+        row = db.execute(
+            "SELECT window_started_at,sent_count,last_sent_at FROM verification_resend_limits WHERE account_id=?",
+            (account_id,),
+        ).fetchone()
+        if not row or datetime.fromisoformat(row["window_started_at"]) <= current - timedelta(hours=1):
+            db.execute(
+                """INSERT OR REPLACE INTO verification_resend_limits
+                (account_id,window_started_at,sent_count,last_sent_at) VALUES(?,?,1,?)""",
+                (account_id, current.isoformat(), current.isoformat()),
+            )
+            return True
+        if int(row["sent_count"]) >= 3:
+            return False
+        if datetime.fromisoformat(row["last_sent_at"]) > current - timedelta(seconds=60):
+            return False
+        db.execute(
+            "UPDATE verification_resend_limits SET sent_count=sent_count+1,last_sent_at=? WHERE account_id=?",
+            (current.isoformat(), account_id),
+        )
+        return True
