@@ -71,3 +71,9 @@ def admin_account(account: dict = Depends(current_account)) -> dict:
     if account["role"] != "admin":
         raise HTTPException(status_code=403, detail="Administrator access required")
     return account
+
+
+def customer_account(account: dict = Depends(current_account)) -> dict:
+    if account["role"] != "customer":
+        raise HTTPException(status_code=403, detail="Customer account required")
+    return account
