@@ -1,0 +1,142 @@
+"""D1-backed account repository for Cloudflare Workers.
+
+This mirrors the SQLite staging repository without changing local development.
+Pass the request's DB binding to each instance; never cache it globally.
+"""
+import hashlib
+import secrets
+import uuid
+from datetime import datetime, timedelta, timezone
+
+from .cloudflare_d1 import D1Store
+from . import account_store
+
+
+def _now():
+    return datetime.now(timezone.utc)
+
+
+class D1AccountStore:
+    def __init__(self, binding):
+        self.db = D1Store(binding)
+
+    async def get_by_email(self, email: str):
+        return await self.db.first("SELECT * FROM accounts WHERE email=? COLLATE NOCASE", (email,))
+
+    async def get(self, account_id: str):
+        return await self.db.first("SELECT * FROM accounts WHERE id=?", (account_id,))
+
+    async def create(self, email: str, password: str, role: str = "customer"):
+        salt = secrets.token_bytes(32)
+        account_id = str(uuid.uuid4())
+        created = _now().isoformat()
+        await self.db.run(
+            """INSERT INTO accounts
+            (id,email,password_hash,password_salt,role,is_verified,is_active,created_at)
+            VALUES(?,?,?,?,?,0,1,?)""",
+            (account_id, email.lower(), account_store._password(password, salt),
+             salt.hex(), role, created),
+        )
+        return {
+            "id": account_id, "email": email.lower(), "role": role,
+            "is_verified": 0, "is_active": 1, "created_at": created,
+        }
+
+    async def verify_password(self, account: dict, password: str) -> bool:
+        return account_store.verify_password(account, password)
+
+    async def issue_email_token(self, account_id: str) -> str:
+        raw = secrets.token_urlsafe(32)
+        digest = hashlib.sha256(raw.encode()).hexdigest()
+        created = _now()
+        expiry = created + timedelta(minutes=30)
+        await self.db.batch([
+            ("DELETE FROM email_tokens WHERE account_id=?", (account_id,)),
+            ("""INSERT INTO email_tokens(token_hash,account_id,expires_at,created_at)
+                VALUES(?,?,?,?)""",
+             (digest, account_id, expiry.isoformat(), created.isoformat())),
+        ])
+        return raw
+
+    async def consume_email_token(self, raw: str) -> bool:
+        digest = hashlib.sha256(raw.encode()).hexdigest()
+        row = await self.db.first(
+            "SELECT account_id,expires_at FROM email_tokens WHERE token_hash=?", (digest,)
+        )
+        if not row or datetime.fromisoformat(row["expires_at"]) <= _now():
+            if row:
+                await self.db.run("DELETE FROM email_tokens WHERE token_hash=?", (digest,))
+            return False
+        # The batch keeps token consumption and account verification together.
+        await self.db.batch([
+            ("DELETE FROM email_tokens WHERE token_hash=?", (digest,)),
+            ("UPDATE accounts SET is_verified=1 WHERE id=?", (row["account_id"],)),
+        ])
+        return True
+
+    async def login_is_blocked(self, email: str, ip_address: str) -> bool:
+        identity = account_store._login_identity(email, ip_address)
+        row = await self.db.first(
+            "SELECT blocked_until FROM login_attempts WHERE identity_hash=?", (identity,)
+        )
+        return bool(row and row["blocked_until"] and
+                    datetime.fromisoformat(row["blocked_until"]) > _now())
+
+    async def record_login_failure(self, email: str, ip_address: str) -> None:
+        identity = account_store._login_identity(email, ip_address)
+        current = _now()
+        row = await self.db.first(
+            """SELECT failed_count,window_started_at,blocked_until
+               FROM login_attempts WHERE identity_hash=?""", (identity,)
+        )
+        if not row or datetime.fromisoformat(row["window_started_at"]) < current - timedelta(minutes=15):
+            await self.db.run(
+                """INSERT OR REPLACE INTO login_attempts
+                   (identity_hash,failed_count,window_started_at,blocked_until)
+                   VALUES(?,1,?,NULL)""", (identity, current.isoformat())
+            )
+            return
+        if row["blocked_until"] and datetime.fromisoformat(row["blocked_until"]) > current:
+            return
+        count = int(row["failed_count"]) + 1
+        blocked = (current + timedelta(minutes=15)).isoformat() if count >= 5 else None
+        await self.db.run(
+            "UPDATE login_attempts SET failed_count=?,blocked_until=? WHERE identity_hash=?",
+            (count, blocked, identity),
+        )
+
+    async def clear_login_failures(self, email: str, ip_address: str) -> None:
+        identity = account_store._login_identity(email, ip_address)
+        await self.db.run("DELETE FROM login_attempts WHERE identity_hash=?", (identity,))
+
+    async def allow_verification_resend(self, account_id: str) -> bool:
+        current = _now()
+        row = await self.db.first(
+            """SELECT window_started_at,sent_count,last_sent_at
+               FROM verification_resend_limits WHERE account_id=?""", (account_id,)
+        )
+        if not row or datetime.fromisoformat(row["window_started_at"]) <= current - timedelta(hours=1):
+            await self.db.run(
+                """INSERT OR REPLACE INTO verification_resend_limits
+                   (account_id,window_started_at,sent_count,last_sent_at) VALUES(?,?,1,?)""",
+                (account_id, current.isoformat(), current.isoformat()),
+            )
+            return True
+        if int(row["sent_count"]) >= 3 or datetime.fromisoformat(row["last_sent_at"]) > current - timedelta(seconds=60):
+            return False
+        await self.db.run(
+            """UPDATE verification_resend_limits
+               SET sent_count=sent_count+1,last_sent_at=? WHERE account_id=?""",
+            (current.isoformat(), account_id),
+        )
+        return True
+
+    async def revoke_token(self, jti: str, expires_at: int) -> None:
+        await self.db.run(
+            """INSERT OR REPLACE INTO revoked_tokens(jti,expires_at,revoked_at)
+               VALUES(?,?,?)""",
+            (jti, datetime.fromtimestamp(expires_at, timezone.utc).isoformat(), _now().isoformat()),
+        )
+
+    async def token_is_revoked(self, jti: str) -> bool:
+        return bool(await self.db.first("SELECT 1 AS found FROM revoked_tokens WHERE jti=?", (jti,)))
