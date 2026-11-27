@@ -73,6 +73,8 @@ def delete_asset(account_id: str, media_id: str) -> bool:
     if not asset or asset["deleted_at"]:
         return False
     deleted = now_iso()
+    # Hide the asset and revoke consent immediately; physical deletion is queued
+    # so a transient storage failure cannot lose the deletion request.
     with account_store.connect() as db:
         db.execute(
             "UPDATE media_assets SET deleted_at=? WHERE id=? AND account_id=? AND deleted_at IS NULL",
@@ -82,5 +84,41 @@ def delete_asset(account_id: str, media_id: str) -> bool:
             "UPDATE media_consent_events SET revoked_at=? WHERE media_id=? AND account_id=? AND revoked_at IS NULL",
             (deleted, media_id, account_id),
         )
-    media_storage.delete_private(asset["storage_key"])
+        db.execute(
+            """INSERT OR IGNORE INTO media_deletion_queue
+            (media_id,storage_key,requested_at,attempts,completed_at,last_error)
+            VALUES(?,?,?,0,NULL,NULL)""",
+            (media_id, asset["storage_key"], deleted),
+        )
+    process_deletion_queue(limit=1)
     return True
+
+
+def process_deletion_queue(limit: int = 50) -> dict:
+    processed = 0
+    failed = 0
+    with account_store.connect() as db:
+        rows = db.execute(
+            """SELECT media_id,storage_key FROM media_deletion_queue
+               WHERE completed_at IS NULL ORDER BY requested_at LIMIT ?""",
+            (max(1, min(limit, 500)),),
+        ).fetchall()
+    for row in rows:
+        try:
+            media_storage.delete_private(row["storage_key"])
+            with account_store.connect() as db:
+                db.execute(
+                    """UPDATE media_deletion_queue SET completed_at=?,attempts=attempts+1,last_error=NULL
+                       WHERE media_id=? AND completed_at IS NULL""",
+                    (now_iso(), row["media_id"]),
+                )
+            processed += 1
+        except Exception as exc:
+            with account_store.connect() as db:
+                db.execute(
+                    """UPDATE media_deletion_queue SET attempts=attempts+1,last_error=?
+                       WHERE media_id=? AND completed_at IS NULL""",
+                    (str(exc)[:500], row["media_id"]),
+                )
+            failed += 1
+    return {"processed": processed, "failed": failed}
