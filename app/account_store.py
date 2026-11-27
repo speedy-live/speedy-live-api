@@ -45,6 +45,11 @@ def init_db() -> None:
             window_started_at TEXT NOT NULL,
             blocked_until TEXT
         );
+        CREATE TABLE IF NOT EXISTS revoked_tokens (
+            jti TEXT PRIMARY KEY,
+            expires_at TEXT NOT NULL,
+            revoked_at TEXT NOT NULL
+        );
         """)
 
 
@@ -152,3 +157,22 @@ def clear_login_failures(email: str, ip_address: str) -> None:
     identity = _login_identity(email, ip_address)
     with connect() as db:
         db.execute("DELETE FROM login_attempts WHERE identity_hash=?", (identity,))
+
+def revoke_token(jti: str, expires_at: int) -> None:
+    with connect() as db:
+        db.execute(
+            "INSERT OR REPLACE INTO revoked_tokens(jti,expires_at,revoked_at) VALUES(?,?,?)",
+            (jti, datetime.fromtimestamp(expires_at, timezone.utc).isoformat(), now().isoformat()),
+        )
+
+
+def token_is_revoked(jti: str) -> bool:
+    with connect() as db:
+        row = db.execute("SELECT 1 FROM revoked_tokens WHERE jti=?", (jti,)).fetchone()
+    return row is not None
+
+
+def cleanup_expired_revocations() -> int:
+    with connect() as db:
+        cursor = db.execute("DELETE FROM revoked_tokens WHERE expires_at<=?", (now().isoformat(),))
+        return cursor.rowcount
