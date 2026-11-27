@@ -92,3 +92,24 @@ def test_trusted_admin_can_access_admin_identity_but_not_customer_identity(clien
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
     assert http.get("/admin/auth/me", headers=headers).status_code == 200
     assert http.get("/auth/me", headers=headers).status_code == 403
+
+
+def test_verification_resend_is_throttled(client):
+    http, sent = client
+    http.post("/auth/register", json={
+        "email": "resend@example.com", "password": "a-very-long-password"
+    })
+    first_token = sent["token"]
+    first = http.post("/auth/resend-verification", json={
+        "email": "resend@example.com", "password": "a-very-long-password"
+    })
+    assert first.status_code == 200
+    resent_token = sent["token"]
+    assert resent_token != first_token
+
+    # Immediate repeated request is deliberately generic and sends no new email.
+    second = http.post("/auth/resend-verification", json={
+        "email": "resend@example.com", "password": "a-very-long-password"
+    })
+    assert second.status_code == 200
+    assert sent["token"] == resent_token
