@@ -110,11 +110,19 @@ def verify_email(data: VerifyInput):
     return {"message": "Email verified. You can now sign in."}
 
 @app.post("/auth/resend-verification", tags=["authentication"])
-def resend_verification(data: LoginInput):
+def resend_verification(data: LoginInput, request: Request):
     email = normalized_email(data.email)
+    client_ip = request.client.host if request.client else "unknown"
+    if login_is_blocked(email, client_ip):
+        return {"message": "If the account needs verification, a new email will be sent."}
+
     account = get_account_by_email(email)
-    # Generic response prevents account enumeration.
-    if account and account["role"] == "customer" and not account["is_verified"] and verify_password(account, data.password) and allow_verification_resend(account["id"]):
+    if not account or not account["is_active"] or not verify_password(account, data.password):
+        record_login_failure(email, client_ip)
+        return {"message": "If the account needs verification, a new email will be sent."}
+
+    clear_login_failures(email, client_ip)
+    if account["role"] == "customer" and not account["is_verified"] and allow_verification_resend(account["id"]):
         token = issue_email_token(account["id"])
         try:
             send_verification_email(email, token)
