@@ -4,11 +4,12 @@ import hashlib
 import hmac
 import json
 import time
+import uuid
 
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from .account_store import get_account
+from .account_store import get_account, token_is_revoked
 from .config import TOKEN_ISSUER, required_secret
 
 bearer = HTTPBearer(auto_error=False)
@@ -23,7 +24,7 @@ def issue_access_token(account: dict) -> str:
     header = _b64(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
     payload = _b64(json.dumps({
         "sub": account["id"], "role": account["role"], "iss": TOKEN_ISSUER,
-        "iat": now, "exp": now + 1800,
+        "iat": now, "exp": now + 1800, "jti": str(uuid.uuid4()),
     }, separators=(",", ":")).encode())
     signing = f"{header}.{payload}".encode()
     signature = hmac.new(required_secret().encode(), signing, hashlib.sha256).digest()
@@ -33,6 +34,9 @@ def issue_access_token(account: dict) -> str:
 def decode_access_token(token: str) -> dict:
     try:
         header, payload, signature = token.split(".")
+        header_data = json.loads(base64.urlsafe_b64decode(header + "=" * (-len(header) % 4)))
+        if header_data != {"alg": "HS256", "typ": "JWT"}:
+            raise ValueError("header")
         signing = f"{header}.{payload}".encode()
         expected = hmac.new(required_secret().encode(), signing, hashlib.sha256).digest()
         actual = base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4))
@@ -41,8 +45,10 @@ def decode_access_token(token: str) -> dict:
         claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
         if claims.get("iss") != TOKEN_ISSUER or int(claims.get("exp", 0)) <= int(time.time()):
             raise ValueError("claims")
-        if claims.get("role") not in ("customer", "admin") or not claims.get("sub"):
+        if claims.get("role") not in ("customer", "admin") or not claims.get("sub") or not claims.get("jti"):
             raise ValueError("subject")
+        if token_is_revoked(claims["jti"]):
+            raise ValueError("revoked")
         return claims
     except Exception as exc:
         raise HTTPException(status_code=401, detail="Invalid or expired access token") from exc
