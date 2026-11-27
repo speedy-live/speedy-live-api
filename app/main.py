@@ -1,28 +1,37 @@
-"""SPEEDY LIVE API — initial service shell.
+"""SPEEDY LIVE API — staging service and account authentication foundation."""
+from contextlib import asynccontextmanager
+import re
 
-This deliberately exposes only non-sensitive service health information.
-No customer authentication, media upload, inference, admin routes, or
-recording endpoints are claimed to be implemented yet.
-"""
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import Depends, FastAPI, HTTPException, status
+from pydantic import BaseModel, Field
+
+from . import account_store
+from .account_store import (
+    consume_email_token, create_account, get_account_by_email,
+    init_db, issue_email_token, verify_password,
+)
+from .email_delivery import send_verification_email
+from .security import admin_account, current_account, issue_access_token
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    yield
 
 app = FastAPI(
     title="SPEEDY LIVE API",
-    version="0.1.0",
-    description="Staging API foundation. Animation engine is not yet qualified.",
+    version="0.2.0",
+    description="Staging API. AI inference and media workflows are not yet qualified.",
+    lifespan=lifespan,
 )
 
-# Restrict browser origins when deployed. Configure exact origins through
-# SPEEDY_ALLOWED_ORIGINS; never use wildcard origins with credentials.
 import os
-
 _allowed_origins = [
-    origin.strip()
-    for origin in os.getenv("SPEEDY_ALLOWED_ORIGINS", "").split(",")
+    origin.strip() for origin in os.getenv("SPEEDY_ALLOWED_ORIGINS", "").split(",")
     if origin.strip()
 ]
 if _allowed_origins:
+    from fastapi.middleware.cors import CORSMiddleware
     app.add_middleware(
         CORSMiddleware,
         allow_origins=_allowed_origins,
@@ -31,26 +40,100 @@ if _allowed_origins:
         allow_headers=["Authorization", "Content-Type"],
     )
 
+class RegisterInput(BaseModel):
+    email: str = Field(min_length=5, max_length=254)
+    password: str = Field(min_length=12, max_length=256)
+
+class LoginInput(BaseModel):
+    email: str = Field(min_length=5, max_length=254)
+    password: str = Field(min_length=1, max_length=256)
+
+class VerifyInput(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+
+def normalized_email(value: str) -> str:
+    value = value.strip().lower()
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", value):
+        raise HTTPException(status_code=422, detail="Enter a valid email address")
+    return value
+
+def public_account(account: dict) -> dict:
+    return {
+        "id": account["id"], "email": account["email"],
+        "role": account["role"], "is_verified": bool(account["is_verified"]),
+    }
 
 @app.get("/health", tags=["service"])
 def health() -> dict[str, str]:
-    """Liveness probe; confirms only that the API process responds."""
     return {"status": "ok", "service": "speedy-live-api"}
-
 
 @app.get("/ready", tags=["service"])
 def readiness() -> dict[str, object]:
-    """Readiness probe; do not mistake this for AI engine availability."""
     return {
         "status": "not_ready_for_customer_workloads",
-        "api": "starting",
-        "animation_engine": {
-            "available": False,
-            "qualified": False,
-            "message": "No production animation model or inference adapter is installed.",
-        },
-        "customer_authentication": "not_implemented",
+        "api": "account_auth_staging",
+        "animation_engine": {"available": False, "qualified": False,
+            "message": "No production animation model or inference adapter is installed."},
+        "customer_authentication": "staging_only",
         "private_media": "not_implemented",
         "live_calling": "not_implemented",
         "recording": "not_implemented",
     }
+
+@app.post("/auth/register", status_code=status.HTTP_202_ACCEPTED, tags=["authentication"])
+def register(data: RegisterInput):
+    email = normalized_email(data.email)
+    if get_account_by_email(email):
+        # Avoid disclosing whether an account is registered.
+        return {"message": "If registration can proceed, a verification email will be sent."}
+    try:
+        account = create_account(email, data.password, role="customer")
+        token = issue_email_token(account["id"])
+        send_verification_email(email, token)
+    except RuntimeError as exc:
+        # SMTP must be configured before this endpoint is enabled publicly.
+        raise HTTPException(status_code=503, detail="Email verification is temporarily unavailable") from exc
+    except Exception as exc:
+        # Do not leak database/provider details to callers.
+        raise HTTPException(status_code=503, detail="Registration could not be completed") from exc
+    return {"message": "Check your email for a verification code."}
+
+@app.post("/auth/verify-email", tags=["authentication"])
+def verify_email(data: VerifyInput):
+    if not consume_email_token(data.token):
+        raise HTTPException(status_code=400, detail="Verification code is invalid or expired")
+    return {"message": "Email verified. You can now sign in."}
+
+@app.post("/auth/resend-verification", tags=["authentication"])
+def resend_verification(data: LoginInput):
+    email = normalized_email(data.email)
+    account = get_account_by_email(email)
+    # Generic response prevents account enumeration.
+    if account and account["role"] == "customer" and not account["is_verified"] and verify_password(account, data.password):
+        token = issue_email_token(account["id"])
+        try:
+            send_verification_email(email, token)
+        except Exception:
+            raise HTTPException(status_code=503, detail="Email delivery is temporarily unavailable")
+    return {"message": "If the account needs verification, a new email will be sent."}
+
+@app.post("/auth/login", tags=["authentication"])
+def login(data: LoginInput):
+    email = normalized_email(data.email)
+    account = get_account_by_email(email)
+    if not account or not account["is_active"] or not verify_password(account, data.password):
+        raise HTTPException(status_code=401, detail="Email or password is incorrect")
+    if not account["is_verified"]:
+        raise HTTPException(status_code=403, detail="Please verify your email before signing in")
+    return {"access_token": issue_access_token(account), "token_type": "bearer",
+            "account": public_account(account)}
+
+@app.get("/auth/me", tags=["authentication"])
+def customer_me(account: dict = Depends(current_account)):
+    if account["role"] != "customer":
+        raise HTTPException(status_code=403, detail="Customer account required")
+    return public_account(account)
+
+@app.get("/admin/auth/me", tags=["admin"])
+def admin_me(account: dict = Depends(admin_account)):
+    return public_account(account)
