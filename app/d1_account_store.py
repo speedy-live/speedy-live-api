@@ -101,24 +101,38 @@ class D1AccountStore:
     async def record_login_failure(self, email: str, ip_address: str) -> None:
         identity = await _login_identity(email, ip_address)
         current = _now()
-        row = await self.db.first(
-            """SELECT failed_count,window_started_at,blocked_until
-               FROM login_attempts WHERE identity_hash=?""", (identity,)
-        )
-        if not row or datetime.fromisoformat(row["window_started_at"]) < current - timedelta(minutes=15):
-            await self.db.run(
-                """INSERT OR REPLACE INTO login_attempts
-                   (identity_hash,failed_count,window_started_at,blocked_until)
-                   VALUES(?,1,?,NULL)""", (identity, current.isoformat())
-            )
-            return
-        if row["blocked_until"] and datetime.fromisoformat(row["blocked_until"]) > current:
-            return
-        count = int(row["failed_count"]) + 1
-        blocked = (current + timedelta(minutes=15)).isoformat() if count >= 5 else None
+        now_text = current.isoformat()
+        window_cutoff = (current - timedelta(minutes=15)).isoformat()
+        next_block = (current + timedelta(minutes=15)).isoformat()
+        # Atomic update prevents parallel bad-password attempts from being lost.
+        # An expired block starts a fresh window instead of locking forever.
         await self.db.run(
-            "UPDATE login_attempts SET failed_count=?,blocked_until=? WHERE identity_hash=?",
-            (count, blocked, identity),
+            """INSERT INTO login_attempts
+               (identity_hash,failed_count,window_started_at,blocked_until)
+               VALUES(?,1,?,NULL)
+               ON CONFLICT(identity_hash) DO UPDATE SET
+                 failed_count=CASE
+                   WHEN login_attempts.window_started_at<=?
+                     OR (login_attempts.blocked_until IS NOT NULL
+                         AND login_attempts.blocked_until<=?) THEN 1
+                   ELSE login_attempts.failed_count+1 END,
+                 window_started_at=CASE
+                   WHEN login_attempts.window_started_at<=?
+                     OR (login_attempts.blocked_until IS NOT NULL
+                         AND login_attempts.blocked_until<=?) THEN excluded.window_started_at
+                   ELSE login_attempts.window_started_at END,
+                 blocked_until=CASE
+                   WHEN login_attempts.window_started_at<=?
+                     OR (login_attempts.blocked_until IS NOT NULL
+                         AND login_attempts.blocked_until<=?) THEN NULL
+                   WHEN login_attempts.failed_count+1>=5 THEN ?
+                   ELSE login_attempts.blocked_until END
+               WHERE login_attempts.window_started_at<=?
+                  OR login_attempts.blocked_until IS NULL
+                  OR login_attempts.blocked_until<=?""",
+            (identity, now_text, window_cutoff, now_text,
+             window_cutoff, now_text, window_cutoff, now_text,
+             window_cutoff, now_text, next_block, window_cutoff, now_text),
         )
 
     async def clear_login_failures(self, email: str, ip_address: str) -> None:
