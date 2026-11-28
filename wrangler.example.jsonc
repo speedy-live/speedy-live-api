@@ -17,10 +17,10 @@
       "migrations_dir": "migrations"
     }
   ],
-  "r2_buckets": [
+  "kv_namespaces": [
     {
-      "binding": "MEDIA",
-      "bucket_name": "speedy-live-staging-media"
+      "binding": "MEDIA_KV",
+      "id": "3cfa4e30008144c39a1ed1adf4bf958f"
     }
   ],
   "queues": {
