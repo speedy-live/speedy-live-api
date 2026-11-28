@@ -6,6 +6,9 @@ on:
     branches: [staging-organization]
 permissions:
   contents: read
+concurrency:
+  group: api-staging-tests-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -23,6 +26,7 @@ jobs:
 
   worker-package:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -69,7 +73,7 @@ jobs:
       - name: Start local Cloudflare Worker and smoke-test bindings
         shell: bash
         run: |
-          setsid timeout 180s uv run pywrangler dev --ip 127.0.0.1 --port 8787 > worker-local.log 2>&1 &
+          setsid uv run pywrangler dev --ip 127.0.0.1 --port 8787 > worker-local.log 2>&1 &
           worker_pid=$!
           cleanup() {
             kill -- -"$worker_pid" 2>/dev/null || true
@@ -80,7 +84,8 @@ jobs:
             if curl --max-time 5 -fsS http://127.0.0.1:8787/health > /tmp/worker-health.json; then
               break
             fi
-            if ! kill -0 "$worker_pid" 2>/dev/null; then
+            worker_state="$(ps -o stat= -p "$worker_pid" 2>/dev/null || true)"
+            if [ -z "$worker_state" ] || [[ "$worker_state" == Z* ]]; then
               grep -Ei 'SPEEDY LIVE|error|traceback|exception|queue|deletion' worker-local.log | tail -n 120 || tail -n 40 worker-local.log
               exit 1
             fi
