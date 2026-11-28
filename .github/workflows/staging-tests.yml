@@ -94,4 +94,4 @@ jobs:
           curl --max-time 10 -fsS http://127.0.0.1:8787/ready > /tmp/worker-ready.json
           cat /tmp/worker-ready.json
           python -c "import json; d=json.load(open('/tmp/worker-ready.json')); assert d['d1_configured'] and d['d1_query_ok'] and d['r2_configured'] and not d['email_configured'] and d['web_crypto_ok']"
-          python tests/worker_e2e_smoke.py
+          uv run python tests/worker_e2e_smoke.py
