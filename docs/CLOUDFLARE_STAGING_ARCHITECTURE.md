@@ -13,7 +13,7 @@ This document records the intended Cloudflare-native deployment. It does not cre
 
 ## Cloudflare runtime adapters
 
-The Worker-specific application uses request-scoped asynchronous D1 and private R2 adapters:
+The Worker-specific application uses request-scoped asynchronous D1 and private R2 adapters. Password PBKDF2, token SHA-256 digests and JWT HMAC signatures use Cloudflare Web Crypto through the Python FFI, avoiding OpenSSL-dependent Python crypto calls in Pyodide. Local unit tests use standard-library fallback implementations:
 - `app/cloudflare_d1.py` — D1 binding access and JavaScript-proxy conversion.
 - `app/cloudflare_media_storage.py` — private R2 object put/get/delete.
 - `app/d1_account_store.py` — D1 account, verification-token, login-throttle and token-revocation operations.
