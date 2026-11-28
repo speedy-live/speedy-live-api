@@ -15,6 +15,7 @@ class SwapMode(str, Enum):
     PHOTO = "photo"
     FACE = "face"
     BODY = "body"
+    MOVEMENT = "movement"
     FULL = "full"
 
 
