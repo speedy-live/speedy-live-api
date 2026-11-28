@@ -393,6 +393,9 @@ async def delete_photo(media_id: str, request: Request, account=Depends(customer
     # D1 queue record is durable even if the producer is temporarily unavailable.
     try:
         await env.MEDIA_DELETIONS.send(json.dumps({"media_id": media_id}))
-    except Exception:
-        pass
+    except Exception as exc:
+        # The durable D1 record remains available to the scheduled recovery
+        # handler. Log only the exception type when local DEBUG is enabled.
+        if str(getattr(env, "DEBUG", "")).lower() == "true":
+            print(f"SPEEDY LIVE deletion Queue publish failed: {type(exc).__name__}")
     return {"message": "Photo deletion requested and processing consent withdrawn."}
