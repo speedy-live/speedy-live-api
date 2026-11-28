@@ -34,7 +34,21 @@ class D1MediaRepository:
                 VALUES(?,?,?,?,?,?)""",
              (consent_id, account_id, media_id, consent_version, purpose, created)),
         ])
-        return await self.get_asset(account_id, media_id)
+        # Return the values committed by the atomic batch. Avoid a follow-up
+        # SELECT that could fail after commit and make the caller delete the
+        # R2 object while leaving its D1 metadata behind.
+        return {
+            "id": media_id,
+            "account_id": account_id,
+            "storage_key": storage_key,
+            "original_filename": filename[:180],
+            "mime_type": mime_type,
+            "byte_size": byte_size,
+            "sha256": sha256,
+            "created_at": created,
+            "deleted_at": None,
+            "consent_active": 1,
+        }
 
     async def get_asset(self, account_id: str, media_id: str):
         return await self.db.first(
