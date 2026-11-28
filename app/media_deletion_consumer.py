@@ -6,7 +6,15 @@ from .cloudflare_media_storage import R2PrivateStorage
 async def process_deletion_message(message, d1_binding, r2_binding) -> bool:
     """Return True only after deletion is confirmed or already completed."""
     body = message.body
-    media_id = body.get("media_id") if isinstance(body, dict) else None
+    # Queue message bodies arrive as JavaScript proxies in the Workers runtime.
+    # Convert them to Python values before applying normal payload validation.
+    converter = getattr(body, "to_py", None)
+    if callable(converter):
+        body = converter()
+    if isinstance(body, dict):
+        media_id = body.get("media_id")
+    else:
+        media_id = getattr(body, "media_id", None)
     if not isinstance(media_id, str) or not media_id:
         # Invalid queue payloads must not be retried forever.
         message.ack()
