@@ -392,7 +392,7 @@ async def delete_photo(media_id: str, request: Request, account=Depends(customer
         raise HTTPException(status_code=404, detail="Photo not found")
     # D1 queue record is durable even if the producer is temporarily unavailable.
     try:
-        await env.MEDIA_DELETIONS.send({"media_id": media_id})
+        await env.MEDIA_DELETIONS.send(json.dumps({"media_id": media_id}))
     except Exception:
         pass
     return {"message": "Photo deletion requested and processing consent withdrawn."}
