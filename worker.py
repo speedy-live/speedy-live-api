@@ -1,4 +1,4 @@
-"""Cloudflare Python Worker entrypoint for the D1/R2-backed API."""
+"""Cloudflare Python Worker entrypoint for the D1/KV-backed API."""
 import json
 from workers import WorkerEntrypoint, asgi
 
@@ -20,7 +20,7 @@ class Default(WorkerEntrypoint):
             completed = await process_deletion_message(
                 message,
                 self.env.DB,
-                self.env.MEDIA,
+                self.env.MEDIA_KV,
             )
             if debug:
                 print(
