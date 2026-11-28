@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: api-staging-tests-${{ github.ref }}
+  group: api-staging-tests-${{ github.sha }}
   cancel-in-progress: true
 jobs:
   test:
