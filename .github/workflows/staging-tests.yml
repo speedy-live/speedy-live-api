@@ -1,7 +1,7 @@
 name: API staging tests
 on:
   push:
-    branches: [staging-organization]
+    branches: [main, staging-organization]
   pull_request:
     branches: [staging-organization]
 permissions:
