@@ -173,16 +173,31 @@ def test_transactional_email_worker_path_uses_platform_fetch(monkeypatch):
         def new():
             return SimpleNamespace()
 
+    class FakeHeaders:
+        def __init__(self):
+            self.values = {}
+
+        @classmethod
+        def new(cls):
+            return cls()
+
+        def set(self, name, value):
+            self.values[name.lower()] = value
+
+        def get(self, name):
+            return self.values.get(name.lower())
+
     async def fake_fetch(endpoint, options):
         captured["endpoint"] = endpoint
         captured["method"] = options.method
-        captured["authorization"] = options.headers.Authorization
-        captured["content_type"] = getattr(options.headers, "Content-Type", None)
+        captured["authorization"] = options.headers.get("Authorization")
+        captured["content_type"] = options.headers.get("Content-Type")
         captured["body"] = json.loads(options.body)
         return SimpleNamespace(ok=True, status=202)
 
     js_module = ModuleType("js")
     js_module.Object = FakeObject
+    js_module.Headers = FakeHeaders
     js_module.fetch = fake_fetch
     monkeypatch.setitem(sys.modules, "js", js_module)
 
