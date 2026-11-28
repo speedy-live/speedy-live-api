@@ -90,7 +90,7 @@ class D1MediaRepository:
     async def pending_deletions(self, limit: int = 50) -> list[dict]:
         return await self.db.all(
             """SELECT media_id,storage_key,attempts FROM media_deletion_queue
-               WHERE completed_at IS NULL ORDER BY requested_at LIMIT ?""",
+               WHERE completed_at IS NULL AND attempts < 5 ORDER BY requested_at LIMIT ?""",
             (max(1, min(limit, 500)),),
         )
 
