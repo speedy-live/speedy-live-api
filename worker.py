@@ -1,3 +1,4 @@
+import json
 """Cloudflare Python Worker entrypoint for the D1/R2-backed API."""
 from workers import WorkerEntrypoint, asgi
 
@@ -37,4 +38,4 @@ class Default(WorkerEntrypoint):
         if debug:
             print(f"SPEEDY LIVE deletion recovery found {len(pending)} pending job(s)")
         for item in pending:
-            await env.MEDIA_DELETIONS.send({"media_id": item["media_id"]})
+            await env.MEDIA_DELETIONS.send(json.dumps({"media_id": item["media_id"]}))
