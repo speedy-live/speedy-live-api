@@ -6,6 +6,22 @@ binding state, so concurrent Worker requests cannot accidentally share a DB.
 from typing import Any, Iterable
 
 
+def _plain(value):
+    """Convert Pyodide JavaScript proxies into ordinary Python values."""
+    if value is None:
+        return None
+    converter = getattr(value, "to_py", None)
+    if callable(converter):
+        value = converter()
+    if isinstance(value, dict):
+        return {key: _plain(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    if hasattr(value, "items"):
+        return {key: _plain(item) for key, item in value.items()}
+    return value
+
+
 class D1Store:
     def __init__(self, binding: Any):
         if binding is None:
@@ -18,23 +34,23 @@ class D1Store:
         if values:
             statement = statement.bind(*values)
         row = await statement.first()
-        return dict(row) if row is not None else None
+        return _plain(row) if row is not None else None
 
     async def all(self, sql: str, params: Iterable[Any] = ()) -> list[dict]:
         statement = self._db.prepare(sql)
         values = tuple(params)
         if values:
             statement = statement.bind(*values)
-        result = await statement.all()
+        result = _plain(await statement.all())
         rows = result.get("results", []) if isinstance(result, dict) else result.results
-        return [dict(row) for row in (rows or [])]
+        return [_plain(row) for row in (rows or [])]
 
     async def run(self, sql: str, params: Iterable[Any] = ()) -> dict:
         statement = self._db.prepare(sql)
         values = tuple(params)
         if values:
             statement = statement.bind(*values)
-        result = await statement.run()
+        result = _plain(await statement.run())
         success = result.get("success") if isinstance(result, dict) else result.success
         if success is False:
             raise RuntimeError("D1 statement failed")
@@ -53,7 +69,7 @@ class D1Store:
             prepared.append(statement)
         if not prepared:
             return []
-        result = await self._db.batch(prepared)
+        result = _plain(await self._db.batch(prepared))
         normalized = []
         for item in result:
             success = item.get("success") if isinstance(item, dict) else item.success
