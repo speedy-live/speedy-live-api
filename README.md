@@ -64,7 +64,7 @@ Worker email delivery expects `EMAIL_API_URL`, `EMAIL_API_KEY`, and `EMAIL_FROM`
 ## Deployment restrictions
 
 - Do not expose this staging API to real customers.
-- The three application repositories have not been deployed to Cloudflare staging.
+- The API staging Worker target is `speedy-live-api-staging-v2` on the `staging-organization` branch. Cloudflare Workers Builds is connected to this branch; a push may trigger its configured staging build/deployment. Verify the resulting deployment and bindings in Cloudflare before using the Worker. The customer and admin Pages staging deployments must be verified separately.
 - Do not create or change production resources without explicit owner approval.
 - Keep credentials, tokens, private keys, customer photos, databases and model weights out of these public repositories.
 - Cloudflare Pages is for static frontends; Python inference/GPU hosting requires a separate deployment and cost decision.
