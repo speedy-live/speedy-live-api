@@ -81,17 +81,17 @@ jobs:
               break
             fi
             if ! kill -0 "$worker_pid" 2>/dev/null; then
-              cat worker-local.log
+              tail -n 120 worker-local.log
               exit 1
             fi
             sleep 2
           done
           if [ ! -s /tmp/worker-health.json ]; then
-            cat worker-local.log
+            tail -n 120 worker-local.log
             exit 1
           fi
           cat /tmp/worker-health.json
           curl --max-time 10 -fsS http://127.0.0.1:8787/ready > /tmp/worker-ready.json
           cat /tmp/worker-ready.json
           python -c "import json; d=json.load(open('/tmp/worker-ready.json')); assert d['d1_configured'] and d['d1_query_ok'] and d['r2_configured'] and not d['email_configured'] and d['web_crypto_ok']"
-          uv run python tests/worker_e2e_smoke.py || { echo 'Worker end-to-end test failed'; cat worker-local.log; exit 1; }
+          uv run python tests/worker_e2e_smoke.py || { echo 'Worker end-to-end test failed'; tail -n 120 worker-local.log; exit 1; }
