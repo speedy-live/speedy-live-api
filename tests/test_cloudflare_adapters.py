@@ -81,7 +81,7 @@ async def test_d1_adapter_rejects_missing_binding():
 @pytest.mark.asyncio
 async def test_kv_adapter_put_get_delete_private_object():
     raw = FakeKV()
-    storage = R2PrivateStorage(raw)
+    storage = KVPrivateStorage(raw)
     await storage.put("aa/photo.bin", b"private-photo-bytes", "image/png")
     assert await storage.get("aa/photo.bin") == b"private-photo-bytes"
     await storage.delete("aa/photo.bin")
@@ -90,11 +90,11 @@ async def test_kv_adapter_put_get_delete_private_object():
 
 @pytest.mark.asyncio
 async def test_kv_adapter_rejects_unsafe_keys_and_missing_objects():
-    storage = R2PrivateStorage(FakeKV())
+    storage = KVPrivateStorage(FakeKV())
     for key in ("../secret", "/absolute", "aa/../secret"):
         with pytest.raises(ValueError):
             await storage.get(key)
     with pytest.raises(FileNotFoundError):
         await storage.get("missing/photo.bin")
     with pytest.raises(RuntimeError):
-        R2PrivateStorage(None)
+        KVPrivateStorage(None)
