@@ -162,6 +162,23 @@ def _email(value: str) -> str:
 async def health():
     return {"status": "ok", "service": "speedy-live-api-cloudflare"}
 
+@app.get("/engine/capabilities")
+async def engine_capabilities():
+    """Truthful capability report until a qualified photorealistic model is deployed."""
+    return {
+        "engine_name": "SPEEDY LIVE Photorealistic Swap Engine",
+        "contract_version": "1.0.0",
+        "available": False,
+        "qualified": False,
+        "status": "foundation_only",
+        "supported_modes": [],
+        "planned_modes": ["photo", "face", "body", "full"],
+        "reason": "No qualified photo-conditioned inference runtime is deployed.",
+        "live_calling": False,
+        "lip_sync": False,
+    }
+
+
 
 @app.get("/ready")
 async def ready(request: Request):
