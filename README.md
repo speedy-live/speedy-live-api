@@ -38,6 +38,25 @@ The current Worker smoke test covers customer/admin login, role separation, D1 m
 - Durable email outbox, delivery retries and provider monitoring.
 - Malware scanning, storage quotas and automated retention/deletion policy.
 - Photo-to-human animation inference, qualified models/weights, GPU scheduling and processing jobs.
+
+## SPEEDY LIVE owned inference engine
+
+The inference engine is a separate, self-operated GPU service; it is not executed inside the Cloudflare Worker. The Worker remains the authenticated control plane for accounts, consent, identity manifests and job authorization. The GPU service is responsible for model loading, identity preparation, frame inference, temporal consistency, output encoding and bounded job scheduling. It must never receive a job unless the API has verified the customer, identity ownership and active consent.
+
+The five product modes are `photo`, `face`, `body`, `movement` and `full`. They are product contracts, not claims that inference is available. The default runtime therefore continues to report `foundation_only` and refuses processing until real model weights, a compatible GPU runtime and the qualification suite are installed.
+
+### Qualification gates before enabling a mode
+
+- Verify model provenance, license and permitted use; keep weights outside Git.
+- Test identity consistency, face geometry, occlusion, lighting, fast motion and temporal flicker on a consented evaluation set.
+- Benchmark end-to-end latency, sustained frames per second, GPU memory and concurrent sessions on the actual target GPU.
+- Exercise cancellation, timeouts, backpressure, worker restart and failed-job cleanup.
+- Pass privacy, authorization, retention and security tests. Do not log raw frames or expose another customer’s media.
+- Enable each mode independently only after its own quality and performance thresholds pass.
+
+### Deployment boundary
+
+Cloudflare Worker/Pages are not GPU inference hardware. The GPU service must be deployed as a separately managed SPEEDY LIVE service, with private authenticated API access, health checks and explicit capacity limits. No third-party face-swap API is required; hardware capacity and lawful model assets are still required.
 - WebRTC signaling, live calling, recording, playback and download.
 - Complete administrator API operations, audit trail, customer support and platform controls.
 - Full security review, load testing and mobile/browser compatibility qualification.
