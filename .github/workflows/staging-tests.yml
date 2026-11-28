@@ -34,7 +34,8 @@ jobs:
       - name: Start local Cloudflare Worker and smoke-test bindings
         shell: bash
         run: |
-          uv run pywrangler dev --config wrangler.local.example.jsonc --ip 127.0.0.1 --port 8787 > worker-local.log 2>&1 &
+          cp wrangler.local.example.jsonc wrangler.jsonc
+          uv run pywrangler dev --ip 127.0.0.1 --port 8787 > worker-local.log 2>&1 &
           worker_pid=$!
           cleanup() { kill "$worker_pid" 2>/dev/null || true; }
           trap cleanup EXIT
