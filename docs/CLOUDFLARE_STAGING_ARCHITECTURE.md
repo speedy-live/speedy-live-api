@@ -13,9 +13,15 @@ This document records the intended Cloudflare-native deployment. It does not cre
 
 ## Cloudflare runtime adapters
 
-Request-scoped asynchronous D1 and private R2 adapter modules are now present at `app/cloudflare_d1.py` and `app/cloudflare_media_storage.py`. Contract tests are in `tests/test_cloudflare_adapters.py`. They are isolated adapters only: current authentication/media routes still use SQLite and local filesystem storage. Do not add a Worker entrypoint or deploy until those routes are refactored to use the request-scoped bindings and the migration tests pass.
+The Worker-specific application uses request-scoped asynchronous D1 and private R2 adapters:
+- `app/cloudflare_d1.py` — D1 binding access and JavaScript-proxy conversion.
+- `app/cloudflare_media_storage.py` — private R2 object put/get/delete.
+- `app/d1_account_store.py` — D1 account, verification-token, login-throttle and token-revocation operations.
+- `app/d1_media_repository.py` — ownership-scoped media metadata and consent records.
+- `app/media_deletion_consumer.py` — idempotent Queue deletion with retry tracking.
+- `worker.py` — FastAPI fetch, Queue consumer and five-minute recovery handler.
 
-A FastAPI/Queue Worker entrypoint scaffold now exists at `worker.py`. Its Queue handler consumes deletion messages, uses D1 to resolve the opaque object key, deletes from R2, records completion, and retries transient failures. The example Wrangler configuration includes a bounded consumer and dead-letter queue. The entrypoint is deliberately not yet deployable because the HTTP app still uses local SQLite/filesystem storage and SMTP sockets; those must be replaced before enabling it.
+The existing local-development application remains SQLite/local-filesystem based. Cloudflare requests are routed to the separate `app/cloudflare_app.py`; the local application has not been changed.
 
 ## Initial D1 schema
 
@@ -23,30 +29,30 @@ A D1-compatible initial schema is prepared at `migrations/0001_initial.sql`. It 
 
 ## Worker application integration
 
-The Worker now routes HTTP traffic to `app/cloudflare_app.py`, which uses request-scoped D1 and R2 bindings for account authentication and customer-owned photo endpoints. It has exact-origin credentialed CORS driven by the `ALLOWED_ORIGINS` Worker variable. The local SQLite app remains separate and unchanged.
+The Worker routes HTTP requests to `app/cloudflare_app.py`. Implemented Worker endpoints include customer registration/verification/login/logout, customer and admin identity checks, and customer-owned photo upload/list/metadata/content/delete. They use D1 and R2 rather than local SQLite or filesystem storage.
 
-Transactional email uses a provider-neutral async HTTP adapter. Configure:
+Transactional email uses an asynchronous, provider-neutral HTTP adapter. Configure:
 - `EMAIL_API_URL`: provider endpoint that accepts the documented JSON payload.
 - `EMAIL_FROM`: verified sender identity.
 - `EMAIL_API_KEY`: Worker secret; never commit it.
 
-The adapter sends an HTTP POST with Bearer authorization and JSON fields `from`, `to` (array), `subject`, and `text`. Choose a transactional email provider whose API supports this contract, or add a small provider-specific adapter. Registration stays disabled until all three settings exist. If sending fails, the unverified account and token are removed so customers are not stranded.
+The adapter sends an HTTP POST with Bearer authorization and JSON fields `from`, `to` (array), `subject`, and `text`. The chosen email provider must support this contract. Registration remains disabled until all three settings exist. If delivery fails, the new unverified account is deleted. A resend endpoint also uses the D1 rate limits.
 
-The D1/R2 routes and HTTP email adapter have unit/contract tests. They have not yet been exercised against live Cloudflare bindings or a real email provider.
+CORS is restricted to exact origins in `ALLOWED_ORIGINS`, with credentials enabled. Set only the real staging Pages hostnames; do not use wildcard origins.
 
-## Required migration before deploying the API
+The D1/R2 routes, email adapter and role checks have unit/contract tests. They have not yet been exercised against live Cloudflare bindings or a real email provider. Python Workers are currently documented by Cloudflare as beta; validate the dependency bundle (including Pillow) with `pywrangler dev` before creating a staging deployment.
 
-The currently passing API staging implementation uses local SQLite and a private local filesystem directory. Neither is the final durable Worker storage design. Do not deploy it to Workers and do not accept real customer photos on it.
+## Deployment gates still open
 
-Before API deployment:
-1. Replace the SQLite account/media store with an asynchronous D1 repository.
-2. Replace local file storage with a private R2 adapter.
-3. Move deletion retries to a durable Queue/Workflow consumer.
-4. Set `JWT_SECRET` and `EMAIL_API_KEY` as Worker secrets. Set `EMAIL_API_URL`, `EMAIL_FROM`, and exact `ALLOWED_ORIGINS` as Worker variables. Never put secrets in source files or VITE_ variables.
-5. Apply D1 migrations and indexes.
-6. Configure exact customer/admin CORS origins.
-7. Test registration, verification, role separation, photo ownership, consent withdrawal, deletion retries and failure handling against Cloudflare local bindings.
-8. Verify the admin hostname has Access protection before publishing it.
+1. Create the staging D1 database, private R2 bucket, deletion queue and dead-letter queue.
+2. Replace the placeholder D1 ID in a real, uncommitted `wrangler.jsonc`; keep the example template in Git.
+3. Apply `migrations/0001_initial.sql` to the staging database.
+4. Set `JWT_SECRET` and `EMAIL_API_KEY` as Worker secrets. Set `EMAIL_API_URL`, `EMAIL_FROM`, and exact `ALLOWED_ORIGINS` as Worker variables.
+5. Confirm the chosen email provider accepts the documented HTTP payload and test real verification delivery.
+6. Run `uv sync` and `uv run pywrangler dev` against local Cloudflare bindings; verify Python Workers package compatibility, especially Pillow image validation and multipart uploads.
+7. Test registration, verification, login, logout, customer/admin role separation, photo ownership, consent withdrawal, R2 reads, Queue deletion retries and CORS against local bindings.
+8. Verify the admin hostname has Cloudflare Access protection before publishing it.
+9. Keep the customer UI and admin UI on separate Pages projects; no production deployment without explicit approval.
 
 ## Resource names (staging only)
 
