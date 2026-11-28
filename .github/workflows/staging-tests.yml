@@ -19,3 +19,15 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: python -m compileall -q app worker.py
       - run: python -m pytest -q
+
+
+  worker-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: uv sync --all-groups
+      - run: uv run pywrangler --help
