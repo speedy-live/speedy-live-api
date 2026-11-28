@@ -1,0 +1,102 @@
+name: API staging tests
+on:
+  push:
+    branches: [staging-organization]
+  pull_request:
+    branches: [staging-organization]
+permissions:
+  contents: read
+concurrency:
+  group: api-staging-tests-${{ github.sha }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements-dev.txt
+      - run: python -m compileall -q app worker.py
+      - run: python -m pytest -q
+
+
+  worker-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm install
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: uv sync --all-groups
+      - run: uv run pywrangler --help
+      - name: Apply local D1 migration and seed disposable test accounts
+        shell: bash
+        run: |
+          cp wrangler.local.example.jsonc wrangler.jsonc
+          npx wrangler d1 migrations apply speedy-live-local-check --local
+          python - <<'PY'
+          import hashlib
+          from pathlib import Path
+
+          password = "WorkerSmokePass123!"
+          created = "2026-11-28T00:00:00+00:00"
+          accounts = [
+              ("worker-smoke-customer", "worker-smoke@example.test", "customer",
+               "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"),
+              ("worker-smoke-admin", "worker-smoke-admin@example.test", "admin",
+               "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100"),
+          ]
+          statements = []
+          for account_id, email, role, salt_hex in accounts:
+              salt = bytes.fromhex(salt_hex)
+              digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 310_000).hex()
+              values = [account_id, email, digest, salt_hex, role, created]
+              escaped = [("'" + value.replace("'", "''") + "'") for value in values]
+              statements.append(
+                  "INSERT OR REPLACE INTO accounts "
+                  "(id,email,password_hash,password_salt,role,is_verified,is_active,created_at) "
+                  f"VALUES({escaped[0]},{escaped[1]},{escaped[2]},{escaped[3]},{escaped[4]},1,1,{escaped[5]});"
+              )
+          Path("/tmp/worker-smoke-seed.sql").write_text("\n".join(statements))
+          PY
+          npx wrangler d1 execute speedy-live-local-check --local --file=/tmp/worker-smoke-seed.sql
+      - name: Start local Cloudflare Worker and smoke-test bindings
+        shell: bash
+        run: |
+          setsid uv run pywrangler dev --ip 127.0.0.1 --port 8787 > worker-local.log 2>&1 &
+          worker_pid=$!
+          cleanup() {
+            kill -- -"$worker_pid" 2>/dev/null || true
+            wait "$worker_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 90); do
+            if curl --max-time 5 -fsS http://127.0.0.1:8787/health > /tmp/worker-health.json; then
+              break
+            fi
+            worker_state="$(ps -o stat= -p "$worker_pid" 2>/dev/null || true)"
+            if [ -z "$worker_state" ] || [[ "$worker_state" == Z* ]]; then
+              grep -Ei 'SPEEDY LIVE|error|traceback|exception|queue|deletion' worker-local.log | tail -n 120 || tail -n 40 worker-local.log
+              exit 1
+            fi
+            sleep 2
+          done
+          if [ ! -s /tmp/worker-health.json ]; then
+            grep -Ei 'SPEEDY LIVE|error|traceback|exception|queue|deletion' worker-local.log | tail -n 120 || tail -n 40 worker-local.log
+            exit 1
+          fi
+          cat /tmp/worker-health.json
+          curl --max-time 10 -fsS http://127.0.0.1:8787/ready > /tmp/worker-ready.json
+          cat /tmp/worker-ready.json
+          python -c "import json; d=json.load(open('/tmp/worker-ready.json')); assert d['d1_configured'] and d['d1_query_ok'] and d['kv_media_configured'] and not d['email_configured'] and d['web_crypto_ok']"
+          uv run python tests/worker_e2e_smoke.py || { echo 'Worker end-to-end test failed'; grep -Ei 'SPEEDY LIVE|error|traceback|exception|queue|deletion' worker-local.log | tail -n 120 || tail -n 40 worker-local.log; exit 1; }

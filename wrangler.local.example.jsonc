@@ -1,0 +1,46 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "speedy-live-api-local-check",
+  "main": "worker.py",
+  "compatibility_date": "2026-11-28",
+  "compatibility_flags": ["python_workers"],
+  "vars": {
+    "ALLOWED_ORIGINS": "http://127.0.0.1:5173",
+    "JWT_SECRET": "local-only-test-secret-do-not-use-in-any-deployment-123456",
+    "DEBUG": "true"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "speedy-live-local-check",
+      "database_id": "00000000-0000-0000-0000-000000000001",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "MEDIA_KV",
+      "id": "00000000000000000000000000000001"
+    }
+  ],
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  },
+  "queues": {
+    "producers": [
+      {
+        "binding": "MEDIA_DELETIONS",
+        "queue": "speedy-live-local-check-deletions"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "speedy-live-local-check-deletions",
+        "max_batch_size": 5,
+        "max_batch_timeout": 5,
+        "max_retries": 5,
+        "dead_letter_queue": "speedy-live-local-check-dlq"
+      }
+    ]
+  }
+}

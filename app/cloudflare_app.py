@@ -1,0 +1,429 @@
+"""Cloudflare-specific FastAPI application.
+
+This app is isolated from the local SQLite application. Every request obtains
+D1/KV/Queue bindings from ASGI scope env; no binding is stored globally.
+Email registration remains disabled until an email HTTP service is configured.
+"""
+import base64
+import json
+import re
+import time
+import uuid
+from pathlib import PurePath
+
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+from .cloudflare_d1 import D1Store
+from .cloudflare_media_storage import KVPrivateStorage
+from .d1_account_store import D1AccountStore
+from .d1_media_repository import D1MediaRepository
+from .cloudflare_email import send_verification_email
+from .media_validation import validate_image
+from .config import MAX_UPLOAD_BYTES
+from .worker_crypto import constant_time_equal, hmac_sha256, pbkdf2_sha256, sha256_hex
+
+app = FastAPI(title="SPEEDY LIVE API", version="0.3.0-cloudflare")
+bearer = HTTPBearer(auto_error=False)
+CONSENT_VERSION = "photo-processing-v1"
+CONSENT_PURPOSE = (
+    "Store this photo privately so you can request photo-animation processing. "
+    "The photo is not used to train models."
+)
+
+
+def _env(request: Request):
+    env = request.scope.get("env")
+    if env is None or getattr(env, "DB", None) is None:
+        raise HTTPException(status_code=503, detail="Cloudflare D1 database binding is unavailable")
+    return env
+
+
+def _media_binding(env):
+    bucket = getattr(env, "MEDIA_KV", None)
+    if bucket is None:
+        raise HTTPException(status_code=503, detail="Private media storage is unavailable")
+    return bucket
+
+
+@app.middleware("http")
+async def cloudflare_cors(request: Request, call_next):
+    origin = request.headers.get("origin")
+    env = request.scope.get("env")
+    configured = getattr(env, "ALLOWED_ORIGINS", "") if env else ""
+    allowed = {item.strip() for item in str(configured).split(",") if item.strip()}
+    if request.method == "OPTIONS":
+        if not origin or origin not in allowed:
+            return Response(status_code=403)
+        response = Response(status_code=204)
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
+        response.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
+        response.headers["Access-Control-Max-Age"] = "600"
+        response.headers["Vary"] = "Origin"
+        return response
+    response = await call_next(request)
+    if origin and origin in allowed:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+        response.headers["Vary"] = "Origin"
+    return response
+
+
+def _b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def _secret(env) -> bytes:
+    secret = getattr(env, "JWT_SECRET", None)
+    if not secret or len(str(secret)) < 32:
+        raise HTTPException(status_code=503, detail="Authentication secret is not configured")
+    return str(secret).encode()
+
+
+async def _issue_token(account: dict, env) -> str:
+    now = int(time.time())
+    header = _b64(b'{"alg":"HS256","typ":"JWT"}')
+    payload = _b64(json.dumps({
+        "sub": account["id"], "role": account["role"], "iss": "speedy-live-api",
+        "iat": now, "exp": now + 1800, "jti": str(uuid.uuid4()),
+    }, separators=(",", ":")).encode())
+    signing = f"{header}.{payload}".encode()
+    signature = await hmac_sha256(_secret(env), signing)
+    return f"{header}.{payload}.{_b64(signature)}"
+
+
+async def _account_from_token(request: Request, credentials: HTTPAuthorizationCredentials = Depends(bearer)):
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    env = _env(request)
+    debug = str(getattr(env, "DEBUG", "")).lower() == "true"
+    try:
+        if debug:
+            print("SPEEDY LIVE auth: validating access token")
+        header, payload, signature = credentials.credentials.split(".")
+        header_data = json.loads(base64.urlsafe_b64decode(header + "=" * (-len(header) % 4)))
+        if header_data != {"alg": "HS256", "typ": "JWT"}:
+            raise ValueError("header")
+        signing = f"{header}.{payload}".encode()
+        expected = await hmac_sha256(_secret(env), signing)
+        actual = base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4))
+        if not constant_time_equal(expected, actual):
+            raise ValueError("signature")
+        if debug:
+            print("SPEEDY LIVE auth: signature valid")
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        if claims.get("iss") != "speedy-live-api" or int(claims.get("exp", 0)) <= int(time.time()):
+            raise ValueError("expiry")
+        if not claims.get("jti") or claims.get("role") not in ("customer", "admin"):
+            raise ValueError("claims")
+        store = D1AccountStore(env.DB)
+        if await store.token_is_revoked(claims["jti"]):
+            raise ValueError("revoked")
+        if debug:
+            print("SPEEDY LIVE auth: token revocation check passed")
+        account = await store.get(claims["sub"])
+        if debug:
+            print("SPEEDY LIVE auth: account lookup completed")
+        if (not account or not account["is_active"] or not account["is_verified"]
+                or account["role"] != claims["role"]):
+            raise ValueError("account")
+        return account, claims
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Invalid or expired access token") from exc
+
+
+async def customer_account(auth=Depends(_account_from_token)):
+    account, _ = auth
+    if account["role"] != "customer":
+        raise HTTPException(status_code=403, detail="Customer account required")
+    return account
+
+
+async def admin_account(auth=Depends(_account_from_token)):
+    account, _ = auth
+    if account["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Administrator access required")
+    return account
+
+
+def _email(value: str) -> str:
+    normalized = value.strip().lower()
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", normalized):
+        raise HTTPException(status_code=422, detail="Enter a valid email address")
+    return normalized
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok", "service": "speedy-live-api-cloudflare"}
+
+
+@app.get("/ready")
+async def ready(request: Request):
+    env = request.scope.get("env")
+    crypto_checks = {}
+    try:
+        crypto_checks["sha256"] = (
+            await sha256_hex(b"speedy-live") == "a9cb5e642e4ff13e0c7e348720dbdc059d12cd22ef61ac61cb537214adb4c904"
+        )
+    except Exception as exc:
+        crypto_checks["sha256"] = False
+    try:
+        crypto_checks["hmac"] = (
+            await hmac_sha256(b"self-test-key", b"speedy-live") == bytes.fromhex(
+                "b521ccd4fbd839415c81dda5d4e10f5fa12a049d5a0f6100b441bb81fde3d16c"
+            )
+        )
+    except Exception as exc:
+        crypto_checks["hmac"] = False
+    try:
+        crypto_checks["pbkdf2"] = (
+            await pbkdf2_sha256(
+                "worker-self-test", b"0123456789abcdef", 1000
+            ) == "d28555793b46217fa2e5c97938ce058a3aae05cb874fea2784e799a41fc9ab02"
+        )
+    except Exception as exc:
+        crypto_checks["pbkdf2"] = False
+    crypto_ok = all(crypto_checks.values())
+    d1_query_ok = False
+    if env and getattr(env, "DB", None):
+        try:
+            probe = await D1Store(env.DB).first("SELECT 1 AS ready")
+            d1_query_ok = bool(probe and int(probe.get("ready", 0)) == 1)
+        except Exception:
+            d1_query_ok = False
+    return {
+        "status": "not_ready_for_customer_workloads",
+        "runtime": "cloudflare-python-worker",
+        "web_crypto_ok": crypto_ok,
+        "web_crypto_checks": crypto_checks,
+        "d1_configured": bool(env and getattr(env, "DB", None)),
+        "d1_query_ok": d1_query_ok,
+        "kv_media_configured": bool(env and getattr(env, "MEDIA_KV", None)),
+        "email_configured": bool(env and getattr(env, "EMAIL_API_URL", None)
+                                 and getattr(env, "EMAIL_API_KEY", None)
+                                 and getattr(env, "EMAIL_FROM", None)),
+        "animation_engine": {"available": False, "qualified": False},
+        "live_calling": "not_implemented",
+        "recording": "not_implemented",
+    }
+
+
+@app.post("/auth/register", status_code=202)
+async def register(data: dict, request: Request):
+    env = _env(request)
+    email = _email(str(data.get("email", "")))
+    password = data.get("password")
+    if not isinstance(password, str) or not 12 <= len(password) <= 256:
+        raise HTTPException(status_code=422, detail="Password must be 12–256 characters")
+    if not all(getattr(env, name, None) for name in ("EMAIL_API_URL", "EMAIL_API_KEY", "EMAIL_FROM")):
+        raise HTTPException(status_code=503, detail="Email verification delivery is not configured yet")
+    store = D1AccountStore(env.DB)
+    if await store.get_by_email(email):
+        return {"message": "If registration can proceed, a verification email will be sent."}
+    account = await store.create(email, password, role="customer")
+    try:
+        token = await store.issue_email_token(account["id"])
+        await send_verification_email(env, email, token)
+    except Exception as exc:
+        await store.delete_unverified_account(account["id"])
+        raise HTTPException(status_code=503, detail="Email verification delivery failed; please try again.") from exc
+    return {"message": "Check your email for your one-time verification code."}
+
+
+@app.post("/auth/verify-email")
+async def verify_email(data: dict, request: Request):
+    token = data.get("token")
+    if not isinstance(token, str) or not 20 <= len(token) <= 200:
+        raise HTTPException(status_code=400, detail="Verification code is invalid or expired")
+    if not await D1AccountStore(_env(request).DB).consume_email_token(token):
+        raise HTTPException(status_code=400, detail="Verification code is invalid or expired")
+    return {"message": "Email verified. You can now sign in."}
+
+
+@app.post("/auth/resend-verification")
+async def resend_verification(data: dict, request: Request):
+    env = _env(request)
+    email = _email(str(data.get("email", "")))
+    password = data.get("password")
+    if not isinstance(password, str) or len(password) > 256:
+        return {"message": "If the account needs verification, a new email will be sent."}
+    ip = request.client.host if request.client else "unknown"
+    store = D1AccountStore(env.DB)
+    generic = {"message": "If the account needs verification, a new email will be sent."}
+    if await store.login_is_blocked(email, ip):
+        return generic
+    account = await store.get_by_email(email)
+    if not account or not account["is_active"] or not await store.verify_password(account, password):
+        await store.record_login_failure(email, ip)
+        return generic
+    await store.clear_login_failures(email, ip)
+    if account["role"] != "customer" or account["is_verified"]:
+        return generic
+    if not await store.allow_verification_resend(account["id"]):
+        return generic
+    try:
+        token = await store.issue_email_token(account["id"])
+        await send_verification_email(env, email, token)
+    except Exception as exc:
+        await store.clear_email_tokens(account["id"])
+        raise HTTPException(status_code=503, detail="Email delivery is temporarily unavailable") from exc
+    return generic
+
+
+@app.post("/auth/login")
+async def login(data: dict, request: Request):
+    env = _env(request)
+    debug = str(getattr(env, "DEBUG", "")).lower() == "true"
+    email = _email(str(data.get("email", "")))
+    password = data.get("password")
+    if not isinstance(password, str) or len(password) > 256:
+        raise HTTPException(status_code=401, detail="Email or password is incorrect")
+    ip = request.client.host if request.client else "unknown"
+    store = D1AccountStore(env.DB)
+    if debug:
+        print("SPEEDY LIVE login: checking failed-login limit")
+    if await store.login_is_blocked(email, ip):
+        raise HTTPException(status_code=429, detail="Too many failed attempts. Try again in 15 minutes.")
+    if debug:
+        print("SPEEDY LIVE login: loading account")
+    account = await store.get_by_email(email)
+    if debug:
+        print("SPEEDY LIVE login: account lookup completed")
+    if not account or not account["is_active"] or not await store.verify_password(account, password):
+        if debug:
+            print("SPEEDY LIVE login: password check rejected")
+        await store.record_login_failure(email, ip)
+        raise HTTPException(status_code=401, detail="Email or password is incorrect")
+    if debug:
+        print("SPEEDY LIVE login: password check passed")
+    if not account["is_verified"]:
+        raise HTTPException(status_code=403, detail="Please verify your email before signing in")
+    await store.clear_login_failures(email, ip)
+    if debug:
+        print("SPEEDY LIVE login: issuing access token")
+    return {
+        "access_token": await _issue_token(account, env), "token_type": "bearer",
+        "account": {"id": account["id"], "email": account["email"],
+                    "role": account["role"], "is_verified": True},
+    }
+
+
+@app.post("/auth/logout")
+async def logout(request: Request, auth=Depends(_account_from_token)):
+    _, claims = auth
+    await D1AccountStore(_env(request).DB).revoke_token(claims["jti"], claims["exp"])
+    return {"message": "Signed out successfully."}
+
+
+@app.get("/auth/me")
+async def customer_me(account=Depends(customer_account)):
+    return {"id": account["id"], "email": account["email"], "role": "customer", "is_verified": True}
+
+
+@app.get("/admin/auth/me")
+async def admin_me(account=Depends(admin_account)):
+    return {"id": account["id"], "email": account["email"], "role": "admin", "is_verified": True}
+
+
+def _public_asset(asset: dict) -> dict:
+    return {
+        "id": asset["id"], "original_filename": asset["original_filename"],
+        "mime_type": asset["mime_type"], "byte_size": asset["byte_size"],
+        "sha256": asset["sha256"], "created_at": asset["created_at"],
+        "deleted_at": asset["deleted_at"], "consent_active": bool(asset["consent_active"]),
+    }
+
+
+@app.post("/media", status_code=201)
+async def upload_photo(
+    request: Request,
+    file: UploadFile = File(...),
+    consent: bool = Form(...),
+    account=Depends(customer_account),
+):
+    if not consent:
+        raise HTTPException(status_code=400, detail="Explicit photo-processing consent is required.")
+    filename = PurePath(file.filename or "photo").name[:180]
+    declared_type = (file.content_type or "").lower()
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    await file.close()
+    try:
+        mime_type, width, height = validate_image(data, declared_type)
+    except ValueError as exc:
+        raise HTTPException(status_code=415, detail=str(exc)) from exc
+
+    env = _env(request)
+    storage = KVPrivateStorage(_media_binding(env))
+    repository = D1MediaRepository(env.DB)
+    key = f"{uuid.uuid4().hex[:2]}/{uuid.uuid4().hex}.bin"
+    await storage.put(key, data, mime_type)
+    try:
+        asset = await repository.create_asset(
+            account["id"], key, filename, mime_type, len(data),
+            await sha256_hex(data), CONSENT_VERSION, CONSENT_PURPOSE,
+        )
+    except Exception:
+        await storage.delete(key)
+        raise
+    return _public_asset(asset) | {"width": width, "height": height}
+
+
+@app.get("/media")
+async def list_photos(request: Request, account=Depends(customer_account)):
+    env = _env(request)
+    debug = str(getattr(env, "DEBUG", "")).lower() == "true"
+    if debug:
+        print("SPEEDY LIVE media list: starting D1 query")
+    items = await D1MediaRepository(env.DB).list_assets(account["id"])
+    if debug:
+        print(f"SPEEDY LIVE media list: D1 returned {len(items)} item(s)")
+    return {"items": [_public_asset(item) for item in items]}
+
+
+@app.get("/media/{media_id}")
+async def get_photo(media_id: str, request: Request, account=Depends(customer_account)):
+    asset = await D1MediaRepository(_env(request).DB).get_asset(account["id"], media_id)
+    if not asset or asset["deleted_at"]:
+        raise HTTPException(status_code=404, detail="Photo not found")
+    return _public_asset(asset)
+
+
+@app.get("/media/{media_id}/content")
+async def get_photo_content(media_id: str, request: Request, account=Depends(customer_account)):
+    env = _env(request)
+    asset = await D1MediaRepository(env.DB).get_asset(account["id"], media_id)
+    if not asset or asset["deleted_at"] or not asset["consent_active"]:
+        raise HTTPException(status_code=404, detail="Photo not found")
+    try:
+        data = await KVPrivateStorage(_media_binding(env)).get(asset["storage_key"])
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Photo content not found") from exc
+    return Response(
+        content=data, media_type=asset["mime_type"],
+        headers={"Cache-Control": "private, no-store",
+                 "X-Content-Type-Options": "nosniff",
+                 "Content-Disposition": "inline; filename=photo"},
+    )
+
+
+@app.delete("/media/{media_id}")
+async def delete_photo(media_id: str, request: Request, account=Depends(customer_account)):
+    env = _env(request)
+    repository = D1MediaRepository(env.DB)
+    if not await repository.request_delete(account["id"], media_id):
+        raise HTTPException(status_code=404, detail="Photo not found")
+    # D1 queue record is durable even if the producer is temporarily unavailable.
+    try:
+        await env.MEDIA_DELETIONS.send(json.dumps({"media_id": media_id}), contentType="text")
+    except Exception as exc:
+        # The durable D1 record remains available to the scheduled recovery
+        # handler. Log only the exception type when local DEBUG is enabled.
+        if str(getattr(env, "DEBUG", "")).lower() == "true":
+            print(f"SPEEDY LIVE deletion Queue publish failed: {type(exc).__name__}")
+    return {"message": "Photo deletion requested and processing consent withdrawn."}
