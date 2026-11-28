@@ -33,7 +33,7 @@ async def process_deletion_message(message, d1_binding, kv_binding) -> bool:
         return False
 
     repository = D1MediaRepository(d1_binding)
-    storage = R2PrivateStorage(r2_binding)
+    storage = KVPrivateStorage(kv_binding)
     row = await repository.get_pending_deletion(media_id)
     if row is None:
         # Missing/completed jobs are idempotently acknowledged.
