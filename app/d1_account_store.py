@@ -28,6 +28,9 @@ class D1AccountStore:
     def __init__(self, binding):
         self.db = D1Store(binding)
 
+    async def clear_email_tokens(self, account_id: str) -> None:
+        await self.db.run("DELETE FROM email_tokens WHERE account_id=?", (account_id,))
+
     async def delete_unverified_account(self, account_id: str) -> bool:
         result = await self.db.run(
             "DELETE FROM accounts WHERE id=? AND is_verified=0",
