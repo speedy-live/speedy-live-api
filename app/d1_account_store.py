@@ -4,16 +4,24 @@ This mirrors the SQLite staging repository without changing local development.
 Pass the request's DB binding to each instance; never cache it globally.
 """
 import hashlib
+import hmac
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 
 from .cloudflare_d1 import D1Store
-from . import account_store
 
+
+PASSWORD_ITERATIONS = 310_000
 
 def _now():
     return datetime.now(timezone.utc)
+
+def _password(password: str, salt: bytes) -> str:
+    return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, PASSWORD_ITERATIONS).hex()
+
+def _login_identity(email: str, ip_address: str) -> str:
+    return hashlib.sha256((email.lower() + "|" + ip_address).encode()).hexdigest()
 
 
 class D1AccountStore:
@@ -34,7 +42,7 @@ class D1AccountStore:
             """INSERT INTO accounts
             (id,email,password_hash,password_salt,role,is_verified,is_active,created_at)
             VALUES(?,?,?,?,?,0,1,?)""",
-            (account_id, email.lower(), account_store._password(password, salt),
+            (account_id, email.lower(), _password(password, salt),
              salt.hex(), role, created),
         )
         return {
@@ -43,7 +51,13 @@ class D1AccountStore:
         }
 
     async def verify_password(self, account: dict, password: str) -> bool:
-        return account_store.verify_password(account, password)
+        try:
+            salt = bytes.fromhex(account["password_salt"])
+            actual = bytes.fromhex(_password(password, salt))
+            expected = bytes.fromhex(account["password_hash"])
+            return hmac.compare_digest(actual, expected)
+        except (ValueError, KeyError, TypeError):
+            return False
 
     async def issue_email_token(self, account_id: str) -> str:
         raw = secrets.token_urlsafe(32)
@@ -73,7 +87,7 @@ class D1AccountStore:
         return bool(results and results[0]["changes"] > 0)
 
     async def login_is_blocked(self, email: str, ip_address: str) -> bool:
-        identity = account_store._login_identity(email, ip_address)
+        identity = _login_identity(email, ip_address)
         row = await self.db.first(
             "SELECT blocked_until FROM login_attempts WHERE identity_hash=?", (identity,)
         )
