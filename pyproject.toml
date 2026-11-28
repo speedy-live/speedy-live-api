@@ -8,7 +8,6 @@ dependencies = [
     "python-multipart",
     "pillow",
     "httpx",
-    "workers-py>=1.9",
 ]
 
 [dependency-groups]
