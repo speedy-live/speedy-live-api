@@ -95,3 +95,12 @@ async def test_media_repository_rejects_unknown_asset_delete():
     repo = D1MediaRepository(binding)
     assert await repo.request_delete("customer-1", "missing") is False
     assert not any(call[0] == "batch" for call in binding.calls)
+
+
+@pytest.mark.asyncio
+async def test_pending_deletion_query_excludes_exhausted_retry_records():
+    binding = FakeD1()
+    repo = D1MediaRepository(binding)
+    await repo.pending_deletions(limit=100)
+    sql = binding.calls[-1][1]
+    assert "attempts < 5" in sql
