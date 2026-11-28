@@ -30,7 +30,7 @@ def queue_job_completed(media_id: str) -> bool:
             "npx", "wrangler", "d1", "execute", "speedy-live-local-check",
             "--local", "--json", "--command", sql,
         ],
-        check=False, capture_output=True, text=True, timeout=20,
+        check=False, capture_output=True, text=True, timeout=8,
     )
     if result.returncode != 0:
         raise AssertionError(result.stderr or result.stdout)
@@ -85,7 +85,7 @@ def main():
         assert client.get(f"/media/{media_id}/content", headers=customer_headers).status_code == 404
 
         completed = False
-        for _ in range(20):
+        for _ in range(12):
             if queue_job_completed(media_id):
                 completed = True
                 break
