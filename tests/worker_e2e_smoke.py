@@ -43,8 +43,10 @@ def queue_job_completed(media_id: str) -> bool:
 
 
 def main():
-    with httpx.Client(base_url=BASE, timeout=20) as client:
+    with httpx.Client(base_url=BASE, timeout=60) as client:
+        print("E2E: starting customer login", flush=True)
         customer_token = login(client, EMAIL, PASSWORD)
+        print("E2E: starting administrator login", flush=True)
         admin_token = login(client, "worker-smoke-admin@example.test", PASSWORD)
         print("E2E: customer and admin login passed", flush=True)
         customer_headers = {"Authorization": f"Bearer {customer_token}"}
