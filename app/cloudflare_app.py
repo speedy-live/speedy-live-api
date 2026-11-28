@@ -1,7 +1,7 @@
 """Cloudflare-specific FastAPI application.
 
 This app is isolated from the local SQLite application. Every request obtains
-D1/R2/Queue bindings from ASGI scope env; no binding is stored globally.
+D1/KV/Queue bindings from ASGI scope env; no binding is stored globally.
 Email registration remains disabled until an email HTTP service is configured.
 """
 import base64
