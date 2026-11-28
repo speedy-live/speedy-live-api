@@ -1,14 +1,15 @@
-name: API staging tests
+name: API checks and Cloudflare staging deploy
 on:
   push:
-    branches: [main, staging-organization]
+    branches: [main]
   pull_request:
-    branches: [staging-organization]
+    branches: [main]
 permissions:
   contents: read
 concurrency:
-  group: api-staging-tests-${{ github.sha }}
+  group: speedy-live-api-main-${{ github.ref }}
   cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -23,10 +24,9 @@ jobs:
       - run: python -m compileall -q app worker.py
       - run: python -m pytest -q
 
-
   worker-package:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -100,3 +100,32 @@ jobs:
           cat /tmp/worker-ready.json
           python -c "import json; d=json.load(open('/tmp/worker-ready.json')); assert d['d1_configured'] and d['d1_query_ok'] and d['kv_media_configured'] and not d['email_configured'] and d['web_crypto_ok']"
           uv run python tests/worker_e2e_smoke.py || { echo 'Worker end-to-end test failed'; grep -Ei 'SPEEDY LIVE|error|traceback|exception|queue|deletion' worker-local.log | tail -n 120 || tail -n 40 worker-local.log; exit 1; }
+
+  deploy-staging:
+    needs: [test, worker-package]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Verify Cloudflare deployment credentials are configured
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Add CLOUDFLARE_API_TOKEN in GitHub repository Actions secrets."; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Add CLOUDFLARE_ACCOUNT_ID in GitHub repository Actions secrets."; exit 1; }
+      - name: Install Worker dependencies
+        run: uv sync --all-groups
+      - name: Deploy staging Worker from main
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: uv run pywrangler deploy --config wrangler.jsonc
