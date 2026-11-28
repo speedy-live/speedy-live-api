@@ -430,6 +430,25 @@ async def upload_photo(
     return _public_asset(asset) | {"width": width, "height": height}
 
 
+@app.get("/admin/identities/summary")
+async def admin_identity_summary(request: Request, account=Depends(admin_account)):
+    """Privacy-preserving identity inventory; never returns customer photos or manifests."""
+    env = _env(request)
+    row = await D1Store(env.DB).first(
+        """SELECT COUNT(*) AS total,
+                  SUM(CASE WHEN deleted_at IS NULL THEN 1 ELSE 0 END) AS active,
+                  SUM(CASE WHEN deleted_at IS NOT NULL THEN 1 ELSE 0 END) AS deleted
+           FROM photo_identities"""
+    )
+    return {
+        "total_identities": int((row or {}).get("total") or 0),
+        "active_identities": int((row or {}).get("active") or 0),
+        "deleted_identities": int((row or {}).get("deleted") or 0),
+        "photos_visible_to_admin": False,
+        "engine_status": "foundation_only",
+    }
+
+
 @app.post("/identities", status_code=201)
 async def create_identity(data: dict, request: Request, account=Depends(customer_account)):
     """Register a consented identity manifest using only this customer's stored photos."""
