@@ -16,7 +16,8 @@ async def test_email_adapter_posts_verification_message_with_bearer_secret(monke
         captured["body"] = request.read().decode()
         return httpx.Response(202, json={"accepted": True})
 
-    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: httpx.AsyncClient(
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: real_client(
         transport=httpx.MockTransport(handler), **kwargs
     ))
     env = SimpleNamespace(
