@@ -158,14 +158,12 @@ async def health():
 async def ready(request: Request):
     env = request.scope.get("env")
     crypto_checks = {}
-    crypto_errors = {}
     try:
         crypto_checks["sha256"] = (
             await sha256_hex(b"speedy-live") == "a9cb5e642e4ff13e0c7e348720dbdc059d12cd22ef61ac61cb537214adb4c904"
         )
     except Exception as exc:
         crypto_checks["sha256"] = False
-        crypto_errors["sha256"] = f"{type(exc).__name__}: {str(exc)[:120]}"
     try:
         crypto_checks["hmac"] = (
             await hmac_sha256(b"self-test-key", b"speedy-live") == bytes.fromhex(
@@ -174,7 +172,6 @@ async def ready(request: Request):
         )
     except Exception as exc:
         crypto_checks["hmac"] = False
-        crypto_errors["hmac"] = f"{type(exc).__name__}: {str(exc)[:120]}"
     try:
         crypto_checks["pbkdf2"] = (
             await pbkdf2_sha256(
@@ -183,7 +180,6 @@ async def ready(request: Request):
         )
     except Exception as exc:
         crypto_checks["pbkdf2"] = False
-        crypto_errors["pbkdf2"] = f"{type(exc).__name__}: {str(exc)[:120]}"
     crypto_ok = all(crypto_checks.values())
     d1_query_ok = False
     if env and getattr(env, "DB", None):
@@ -197,7 +193,6 @@ async def ready(request: Request):
         "runtime": "cloudflare-python-worker",
         "web_crypto_ok": crypto_ok,
         "web_crypto_checks": crypto_checks,
-        "web_crypto_errors": crypto_errors,
         "d1_configured": bool(env and getattr(env, "DB", None)),
         "d1_query_ok": d1_query_ok,
         "r2_configured": bool(env and getattr(env, "MEDIA", None)),
