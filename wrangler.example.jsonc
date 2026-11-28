@@ -1,5 +1,5 @@
 # Example only. Copy to wrangler.jsonc after the staging resources are created.
-# Do not deploy until the app has been migrated from SQLite/local files to D1/R2.
+# Worker-only app uses D1/R2; validate all live bindings and email delivery before staging deploy.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "speedy-live-api-staging",
