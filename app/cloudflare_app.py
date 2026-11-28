@@ -170,11 +170,19 @@ async def ready(request: Request):
         )
     except Exception:
         crypto_ok = False
+    d1_query_ok = False
+    if env and getattr(env, "DB", None):
+        try:
+            probe = await D1Store(env.DB).first("SELECT 1 AS ready")
+            d1_query_ok = bool(probe and int(probe.get("ready", 0)) == 1)
+        except Exception:
+            d1_query_ok = False
     return {
         "status": "not_ready_for_customer_workloads",
         "runtime": "cloudflare-python-worker",
         "web_crypto_ok": crypto_ok,
         "d1_configured": bool(env and getattr(env, "DB", None)),
+        "d1_query_ok": d1_query_ok,
         "r2_configured": bool(env and getattr(env, "MEDIA", None)),
         "email_configured": bool(env and getattr(env, "EMAIL_API_URL", None)
                                  and getattr(env, "EMAIL_API_KEY", None)
