@@ -37,7 +37,7 @@ class UnavailableSwapEngine:
             qualified=False,
             status="foundation_only",
             supported_modes=(),
-            planned_modes=("photo", "face", "body", "full"),
+            planned_modes=("photo", "face", "body", "movement", "full"),
             reason="No photo-conditioned inference model/runtime is installed and qualified.",
         )
 
