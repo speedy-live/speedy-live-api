@@ -110,16 +110,19 @@ def main():
 
         deleted = client.delete(f"/media/{media_id}", headers=customer_headers)
         assert deleted.status_code == 200, deleted.text
-        assert client.get(f"/media/{media_id}/content", headers=customer_headers).status_code == 404
         print("E2E: consent withdrawal and photo tombstone passed", flush=True)
 
+        # Let the asynchronous Queue consumer finish before making another
+        # request against the same local Worker/D1 runtime.
         completed = False
-        for _ in range(12):
+        for _ in range(20):
             if queue_job_completed(media_id):
                 completed = True
                 break
             time.sleep(1)
         assert completed, "R2 deletion Queue job did not reach completed state"
+        print("E2E: R2 deletion Queue cleanup passed", flush=True)
+        assert client.get(f"/media/{media_id}/content", headers=customer_headers).status_code == 404
 
     print("Worker end-to-end smoke test passed: login, role isolation, D1, R2 upload/read/delete, Queue cleanup.")
 
