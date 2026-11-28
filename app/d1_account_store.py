@@ -133,25 +133,29 @@ class D1AccountStore:
 
     async def allow_verification_resend(self, account_id: str) -> bool:
         current = _now()
-        row = await self.db.first(
-            """SELECT window_started_at,sent_count,last_sent_at
-               FROM verification_resend_limits WHERE account_id=?""", (account_id,)
+        now_text = current.isoformat()
+        cutoff = (current - timedelta(seconds=60)).isoformat()
+        hour_ago = (current - timedelta(hours=1)).isoformat()
+        # A single conditional UPSERT prevents concurrent requests from
+        # bypassing the one-minute cooldown or three-per-hour cap.
+        result = await self.db.run(
+            """INSERT INTO verification_resend_limits
+               (account_id,window_started_at,sent_count,last_sent_at)
+               VALUES(?,?,1,?)
+               ON CONFLICT(account_id) DO UPDATE SET
+                 window_started_at=CASE
+                   WHEN verification_resend_limits.window_started_at<=? THEN excluded.window_started_at
+                   ELSE verification_resend_limits.window_started_at END,
+                 sent_count=CASE
+                   WHEN verification_resend_limits.window_started_at<=? THEN 1
+                   ELSE verification_resend_limits.sent_count+1 END,
+                 last_sent_at=excluded.last_sent_at
+               WHERE verification_resend_limits.window_started_at<=?
+                  OR (verification_resend_limits.sent_count<3
+                      AND verification_resend_limits.last_sent_at<=?)""",
+            (account_id, now_text, now_text, hour_ago, hour_ago, hour_ago, cutoff),
         )
-        if not row or datetime.fromisoformat(row["window_started_at"]) <= current - timedelta(hours=1):
-            await self.db.run(
-                """INSERT OR REPLACE INTO verification_resend_limits
-                   (account_id,window_started_at,sent_count,last_sent_at) VALUES(?,?,1,?)""",
-                (account_id, current.isoformat(), current.isoformat()),
-            )
-            return True
-        if int(row["sent_count"]) >= 3 or datetime.fromisoformat(row["last_sent_at"]) > current - timedelta(seconds=60):
-            return False
-        await self.db.run(
-            """UPDATE verification_resend_limits
-               SET sent_count=sent_count+1,last_sent_at=? WHERE account_id=?""",
-            (current.isoformat(), account_id),
-        )
-        return True
+        return result["changes"] > 0
 
     async def revoke_token(self, jti: str, expires_at: int) -> None:
         await self.db.run(
