@@ -164,7 +164,8 @@ async def ready(request: Request):
         "d1_configured": bool(env and getattr(env, "DB", None)),
         "r2_configured": bool(env and getattr(env, "MEDIA", None)),
         "email_configured": bool(env and getattr(env, "EMAIL_API_URL", None)
-                                 and getattr(env, "EMAIL_API_KEY", None)),
+                                 and getattr(env, "EMAIL_API_KEY", None)
+                                 and getattr(env, "EMAIL_FROM", None)),
         "animation_engine": {"available": False, "qualified": False},
         "live_calling": "not_implemented",
         "recording": "not_implemented",
@@ -184,8 +185,8 @@ async def register(data: dict, request: Request):
     if await store.get_by_email(email):
         return {"message": "If registration can proceed, a verification email will be sent."}
     account = await store.create(email, password, role="customer")
-    token = await store.issue_email_token(account["id"])
     try:
+        token = await store.issue_email_token(account["id"])
         await send_verification_email(env, email, token)
     except Exception as exc:
         await store.delete_unverified_account(account["id"])
@@ -224,10 +225,11 @@ async def resend_verification(data: dict, request: Request):
         return generic
     if not await store.allow_verification_resend(account["id"]):
         return generic
-    token = await store.issue_email_token(account["id"])
     try:
+        token = await store.issue_email_token(account["id"])
         await send_verification_email(env, email, token)
     except Exception as exc:
+        await store.clear_email_tokens(account["id"])
         raise HTTPException(status_code=503, detail="Email delivery is temporarily unavailable") from exc
     return generic
 
