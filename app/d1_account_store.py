@@ -95,7 +95,7 @@ class D1AccountStore:
                     datetime.fromisoformat(row["blocked_until"]) > _now())
 
     async def record_login_failure(self, email: str, ip_address: str) -> None:
-        identity = account_store._login_identity(email, ip_address)
+        identity = _login_identity(email, ip_address)
         current = _now()
         row = await self.db.first(
             """SELECT failed_count,window_started_at,blocked_until
@@ -118,7 +118,7 @@ class D1AccountStore:
         )
 
     async def clear_login_failures(self, email: str, ip_address: str) -> None:
-        identity = account_store._login_identity(email, ip_address)
+        identity = _login_identity(email, ip_address)
         await self.db.run("DELETE FROM login_attempts WHERE identity_hash=?", (identity,))
 
     async def allow_verification_resend(self, account_id: str) -> bool:
