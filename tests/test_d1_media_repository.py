@@ -147,7 +147,7 @@ class FakeDeletionStorage:
 
     async def delete(self, key):
         if self.bucket.get("fail"):
-            raise RuntimeError("temporary R2 failure")
+            raise RuntimeError("temporary KV failure")
         self.bucket["deleted_key"] = key
 
 
@@ -160,7 +160,7 @@ async def test_deletion_consumer_deletes_object_then_acknowledges(monkeypatch):
         media_deletion_consumer, "D1MediaRepository", lambda binding: repository
     )
     monkeypatch.setattr(
-        media_deletion_consumer, "R2PrivateStorage", FakeDeletionStorage
+        media_deletion_consumer, "KVPrivateStorage", FakeDeletionStorage
     )
     bucket = {}
     message = FakeMessage({"media_id": "media-1"})
@@ -185,7 +185,7 @@ async def test_deletion_consumer_retries_when_r2_delete_fails(monkeypatch):
         media_deletion_consumer, "D1MediaRepository", lambda binding: repository
     )
     monkeypatch.setattr(
-        media_deletion_consumer, "R2PrivateStorage", FakeDeletionStorage
+        media_deletion_consumer, "KVPrivateStorage", FakeDeletionStorage
     )
     message = FakeMessage({"media_id": "media-1"})
 
@@ -195,7 +195,7 @@ async def test_deletion_consumer_retries_when_r2_delete_fails(monkeypatch):
 
     assert result is False
     assert repository.deleted is False
-    assert repository.failed == "temporary R2 failure"
+    assert repository.failed == "temporary KV failure"
     assert message.acked is False
     assert message.retry_delay == 60
 
@@ -209,7 +209,7 @@ async def test_deletion_consumer_acknowledges_missing_or_completed_job(monkeypat
         media_deletion_consumer, "D1MediaRepository", lambda binding: repository
     )
     monkeypatch.setattr(
-        media_deletion_consumer, "R2PrivateStorage", FakeDeletionStorage
+        media_deletion_consumer, "KVPrivateStorage", FakeDeletionStorage
     )
     message = FakeMessage({"media_id": "already-finished"})
 
