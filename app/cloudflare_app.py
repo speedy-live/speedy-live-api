@@ -5,8 +5,6 @@ D1/R2/Queue bindings from ASGI scope env; no binding is stored globally.
 Email registration remains disabled until an email HTTP service is configured.
 """
 import base64
-import hashlib
-import hmac
 import json
 import re
 import time
@@ -24,6 +22,7 @@ from .d1_media_repository import D1MediaRepository
 from .cloudflare_email import send_verification_email
 from .media_validation import validate_image
 from .config import MAX_UPLOAD_BYTES
+from .worker_crypto import constant_time_equal, hmac_sha256, sha256_hex
 
 app = FastAPI(title="SPEEDY LIVE API", version="0.3.0-cloudflare")
 bearer = HTTPBearer(auto_error=False)
@@ -84,7 +83,7 @@ def _secret(env) -> bytes:
     return str(secret).encode()
 
 
-def _issue_token(account: dict, env) -> str:
+async def _issue_token(account: dict, env) -> str:
     now = int(time.time())
     header = _b64(b'{"alg":"HS256","typ":"JWT"}')
     payload = _b64(json.dumps({
@@ -92,7 +91,7 @@ def _issue_token(account: dict, env) -> str:
         "iat": now, "exp": now + 1800, "jti": str(uuid.uuid4()),
     }, separators=(",", ":")).encode())
     signing = f"{header}.{payload}".encode()
-    signature = hmac.new(_secret(env), signing, hashlib.sha256).digest()
+    signature = await hmac_sha256(_secret(env), signing)
     return f"{header}.{payload}.{_b64(signature)}"
 
 
@@ -106,9 +105,9 @@ async def _account_from_token(request: Request, credentials: HTTPAuthorizationCr
         if header_data != {"alg": "HS256", "typ": "JWT"}:
             raise ValueError("header")
         signing = f"{header}.{payload}".encode()
-        expected = hmac.new(_secret(env), signing, hashlib.sha256).digest()
+        expected = await hmac_sha256(_secret(env), signing)
         actual = base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4))
-        if not hmac.compare_digest(expected, actual):
+        if not constant_time_equal(expected, actual):
             raise ValueError("signature")
         claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
         if claims.get("iss") != "speedy-live-api" or int(claims.get("exp", 0)) <= int(time.time()):
@@ -253,7 +252,7 @@ async def login(data: dict, request: Request):
         raise HTTPException(status_code=403, detail="Please verify your email before signing in")
     await store.clear_login_failures(email, ip)
     return {
-        "access_token": _issue_token(account, env), "token_type": "bearer",
+        "access_token": await _issue_token(account, env), "token_type": "bearer",
         "account": {"id": account["id"], "email": account["email"],
                     "role": account["role"], "is_verified": True},
     }
@@ -311,7 +310,7 @@ async def upload_photo(
     try:
         asset = await repository.create_asset(
             account["id"], key, filename, mime_type, len(data),
-            hashlib.sha256(data).hexdigest(), CONSENT_VERSION, CONSENT_PURPOSE,
+            await sha256_hex(data), CONSENT_VERSION, CONSENT_PURPOSE,
         )
     except Exception:
         await storage.delete(key)
