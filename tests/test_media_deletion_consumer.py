@@ -107,3 +107,17 @@ async def test_queue_deletion_consumer_parses_json_text_message():
     assert await process_deletion_message(message, d1, r2) is True
     assert r2.deleted == ["aa/photo.bin"]
     assert message.acked is True
+
+
+@pytest.mark.asyncio
+async def test_queue_deletion_consumer_decodes_javascript_string_proxy():
+    class JavaScriptStringProxy:
+        def to_py(self):
+            return '{"media_id":"media-1"}'
+
+    d1, r2 = FakeD1(), FakeR2()
+    message = Message(JavaScriptStringProxy())
+
+    assert await process_deletion_message(message, d1, r2) is True
+    assert r2.deleted == ["aa/photo.bin"]
+    assert message.acked is True
