@@ -31,3 +31,24 @@ jobs:
           python-version: "3.13"
       - run: uv sync --all-groups
       - run: uv run pywrangler --help
+      - name: Start local Cloudflare Worker and smoke-test bindings
+        shell: bash
+        run: |
+          uv run pywrangler dev --config wrangler.local.example.jsonc --ip 127.0.0.1 --port 8787 > worker-local.log 2>&1 &
+          worker_pid=$!
+          cleanup() { kill "$worker_pid" 2>/dev/null || true; }
+          trap cleanup EXIT
+          for attempt in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:8787/health > /tmp/worker-health.json; then
+              break
+            fi
+            if ! kill -0 "$worker_pid" 2>/dev/null; then
+              cat worker-local.log
+              exit 1
+            fi
+            sleep 2
+          done
+          cat /tmp/worker-health.json
+          curl -fsS http://127.0.0.1:8787/ready > /tmp/worker-ready.json
+          cat /tmp/worker-ready.json
+          python -c "import json; d=json.load(open('/tmp/worker-ready.json')); assert d['d1_configured'] and d['r2_configured'] and not d['email_configured']"
