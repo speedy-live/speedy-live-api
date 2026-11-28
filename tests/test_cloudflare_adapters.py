@@ -1,7 +1,7 @@
 import pytest
 
 from app.cloudflare_d1 import D1Store
-from app.cloudflare_media_storage import R2PrivateStorage
+from app.cloudflare_media_storage import KVPrivateStorage
 
 
 class FakeStatement:
@@ -39,27 +39,22 @@ class FakeD1:
         return [{"success": True, "meta": {"changes": 1}} for _ in statements]
 
 
-class FakeR2Object:
-    async def arrayBuffer(self):
-        return b"private-photo-bytes"
-
-
-class FakeR2:
+class FakeKV:
     def __init__(self):
-        self.objects = {}
+        self.values = {}
         self.calls = []
 
-    async def put(self, key, data, **kwargs):
-        self.calls.append(("put", key, kwargs))
-        self.objects[key] = data
+    async def put(self, key, value):
+        self.calls.append(("put", key))
+        self.values[key] = value
 
     async def get(self, key):
         self.calls.append(("get", key))
-        return FakeR2Object() if key in self.objects else None
+        return self.values.get(key)
 
     async def delete(self, key):
         self.calls.append(("delete", key))
-        self.objects.pop(key, None)
+        self.values.pop(key, None)
 
 
 @pytest.mark.asyncio
@@ -84,18 +79,18 @@ async def test_d1_adapter_rejects_missing_binding():
 
 
 @pytest.mark.asyncio
-async def test_r2_adapter_put_get_delete_private_object():
-    raw = FakeR2()
+async def test_kv_adapter_put_get_delete_private_object():
+    raw = FakeKV()
     storage = R2PrivateStorage(raw)
     await storage.put("aa/photo.bin", b"private-photo-bytes", "image/png")
     assert await storage.get("aa/photo.bin") == b"private-photo-bytes"
     await storage.delete("aa/photo.bin")
-    assert "aa/photo.bin" not in raw.objects
+    assert "aa/photo.bin" not in raw.values
 
 
 @pytest.mark.asyncio
-async def test_r2_adapter_rejects_unsafe_keys_and_missing_objects():
-    storage = R2PrivateStorage(FakeR2())
+async def test_kv_adapter_rejects_unsafe_keys_and_missing_objects():
+    storage = R2PrivateStorage(FakeKV())
     for key in ("../secret", "/absolute", "aa/../secret"):
         with pytest.raises(ValueError):
             await storage.get(key)
