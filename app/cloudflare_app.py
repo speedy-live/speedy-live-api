@@ -228,7 +228,11 @@ async def ready(request: Request):
         "email_configured": bool(env and getattr(env, "EMAIL_API_URL", None)
                                  and getattr(env, "EMAIL_API_KEY", None)
                                  and getattr(env, "EMAIL_FROM", None)),
-        "animation_engine": {"available": False, "qualified": False},
+        "animation_engine": {
+            "available": (await swap_engine.capability()).available,
+            "qualified": (await swap_engine.capability()).qualified,
+            "status": (await swap_engine.capability()).status,
+        },
         "live_calling": "not_implemented",
         "recording": "not_implemented",
     }
