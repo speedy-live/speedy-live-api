@@ -13,7 +13,8 @@
     {
       "binding": "DB",
       "database_name": "speedy-live-staging-db",
-      "database_id": "REPLACE_WITH_STAGING_D1_DATABASE_ID"
+      "database_id": "REPLACE_WITH_STAGING_D1_DATABASE_ID",
+      "migrations_dir": "migrations"
     }
   ],
   "r2_buckets": [
