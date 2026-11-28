@@ -165,7 +165,7 @@ async def ready(request: Request):
         )
     except Exception as exc:
         crypto_checks["sha256"] = False
-        crypto_errors["sha256"] = type(exc).__name__
+        crypto_errors["sha256"] = f"{type(exc).__name__}: {str(exc)[:120]}"
     try:
         crypto_checks["hmac"] = (
             await hmac_sha256(b"self-test-key", b"speedy-live") == bytes.fromhex(
@@ -174,7 +174,7 @@ async def ready(request: Request):
         )
     except Exception as exc:
         crypto_checks["hmac"] = False
-        crypto_errors["hmac"] = type(exc).__name__
+        crypto_errors["hmac"] = f"{type(exc).__name__}: {str(exc)[:120]}"
     try:
         crypto_checks["pbkdf2"] = (
             await pbkdf2_sha256(
@@ -183,7 +183,7 @@ async def ready(request: Request):
         )
     except Exception as exc:
         crypto_checks["pbkdf2"] = False
-        crypto_errors["pbkdf2"] = type(exc).__name__
+        crypto_errors["pbkdf2"] = f"{type(exc).__name__}: {str(exc)[:120]}"
     crypto_ok = all(crypto_checks.values())
     d1_query_ok = False
     if env and getattr(env, "DB", None):
