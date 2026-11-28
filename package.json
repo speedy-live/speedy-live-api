@@ -1,0 +1,9 @@
+{
+  "name": "speedy-live-api-worker-tools",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local Wrangler CLI tooling for the SPEEDY LIVE Python Worker",
+  "devDependencies": {
+    "wrangler": "^4.110.0"
+  }
+}
