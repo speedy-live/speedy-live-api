@@ -28,6 +28,13 @@ class D1AccountStore:
     def __init__(self, binding):
         self.db = D1Store(binding)
 
+    async def delete_unverified_account(self, account_id: str) -> bool:
+        result = await self.db.run(
+            "DELETE FROM accounts WHERE id=? AND is_verified=0",
+            (account_id,),
+        )
+        return result["changes"] > 0
+
     async def get_by_email(self, email: str):
         return await self.db.first("SELECT * FROM accounts WHERE email=? COLLATE NOCASE", (email,))
 
