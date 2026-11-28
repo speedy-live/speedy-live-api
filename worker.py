@@ -1,5 +1,5 @@
-import json
 """Cloudflare Python Worker entrypoint for the D1/R2-backed API."""
+import json
 from workers import WorkerEntrypoint, asgi
 
 from app.cloudflare_app import app
