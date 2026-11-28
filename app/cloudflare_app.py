@@ -363,7 +363,13 @@ async def upload_photo(
 
 @app.get("/media")
 async def list_photos(request: Request, account=Depends(customer_account)):
-    items = await D1MediaRepository(_env(request).DB).list_assets(account["id"])
+    env = _env(request)
+    debug = str(getattr(env, "DEBUG", "")).lower() == "true"
+    if debug:
+        print("SPEEDY LIVE media list: starting D1 query")
+    items = await D1MediaRepository(env.DB).list_assets(account["id"])
+    if debug:
+        print(f"SPEEDY LIVE media list: D1 returned {len(items)} item(s)")
     return {"items": [_public_asset(item) for item in items]}
 
 
