@@ -21,6 +21,19 @@ A FastAPI/Queue Worker entrypoint scaffold now exists at `worker.py`. Its Queue 
 
 A D1-compatible initial schema is prepared at `migrations/0001_initial.sql`. It defines accounts, email verification, login throttling, token revocation, per-photo consent, media metadata and the deletion queue. It is a schema migration only; the application repository still uses SQLite locally and has not yet been switched to D1.
 
+## Worker application integration
+
+The Worker now routes HTTP traffic to `app/cloudflare_app.py`, which uses request-scoped D1 and R2 bindings for account authentication and customer-owned photo endpoints. It has exact-origin credentialed CORS driven by the `ALLOWED_ORIGINS` Worker variable. The local SQLite app remains separate and unchanged.
+
+Transactional email uses a provider-neutral async HTTP adapter. Configure:
+- `EMAIL_API_URL`: provider endpoint that accepts the documented JSON payload.
+- `EMAIL_FROM`: verified sender identity.
+- `EMAIL_API_KEY`: Worker secret; never commit it.
+
+The adapter sends an HTTP POST with Bearer authorization and JSON fields `from`, `to` (array), `subject`, and `text`. Choose a transactional email provider whose API supports this contract, or add a small provider-specific adapter. Registration stays disabled until all three settings exist. If sending fails, the unverified account and token are removed so customers are not stranded.
+
+The D1/R2 routes and HTTP email adapter have unit/contract tests. They have not yet been exercised against live Cloudflare bindings or a real email provider.
+
 ## Required migration before deploying the API
 
 The currently passing API staging implementation uses local SQLite and a private local filesystem directory. Neither is the final durable Worker storage design. Do not deploy it to Workers and do not accept real customer photos on it.
@@ -29,7 +42,7 @@ Before API deployment:
 1. Replace the SQLite account/media store with an asynchronous D1 repository.
 2. Replace local file storage with a private R2 adapter.
 3. Move deletion retries to a durable Queue/Workflow consumer.
-4. Configure JWT secrets as Worker secrets. Replace the current SMTP/smtplib sender with an approved Workers-compatible email provider adapter before enabling registration; SMTP sockets are not supported by the Worker runtime. Never put secrets in source files or VITE_ variables.
+4. Set `JWT_SECRET` and `EMAIL_API_KEY` as Worker secrets. Set `EMAIL_API_URL`, `EMAIL_FROM`, and exact `ALLOWED_ORIGINS` as Worker variables. Never put secrets in source files or VITE_ variables.
 5. Apply D1 migrations and indexes.
 6. Configure exact customer/admin CORS origins.
 7. Test registration, verification, role separation, photo ownership, consent withdrawal, deletion retries and failure handling against Cloudflare local bindings.
