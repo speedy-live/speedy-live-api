@@ -113,3 +113,47 @@ def test_worker_api_enforces_customer_and_admin_roles(monkeypatch):
         assert client.get("/admin/auth/me", headers=admin_headers).status_code == 200
     finally:
         cloudflare_app.app.dependency_overrides.pop(cloudflare_app._account_from_token, None)
+
+
+def test_transactional_email_local_fallback_posts_verification_message(monkeypatch):
+    from app import cloudflare_email
+
+    captured = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+    class FakeClient:
+        def __init__(self, timeout):
+            captured["timeout"] = timeout
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return False
+
+        async def post(self, endpoint, json, headers):
+            captured.update(endpoint=endpoint, json=json, headers=headers)
+            return FakeResponse()
+
+    monkeypatch.setattr(cloudflare_email.httpx, "AsyncClient", FakeClient)
+    env = SimpleNamespace(
+        EMAIL_API_URL="https://mail.example.test/send",
+        EMAIL_API_KEY="test-key",
+        EMAIL_FROM="SPEEDY LIVE <noreply@example.test>",
+    )
+
+    import asyncio
+    asyncio.run(
+        cloudflare_email.send_verification_email(
+            env, "customer@example.test", "one-time-token"
+        )
+    )
+
+    assert captured["endpoint"] == "https://mail.example.test/send"
+    assert captured["json"]["to"] == ["customer@example.test"]
+    assert "one-time-token" in captured["json"]["text"]
+    assert captured["headers"]["Authorization"] == "Bearer test-key"
+    assert captured["timeout"] == 12.0
