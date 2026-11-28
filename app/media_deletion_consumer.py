@@ -6,8 +6,17 @@ from .cloudflare_media_storage import R2PrivateStorage
 async def process_deletion_message(message, d1_binding, r2_binding) -> bool:
     """Return True only after deletion is confirmed or already completed."""
     body = message.body
-    # Queue message bodies arrive as JavaScript proxies in the Workers runtime.
-    # Convert them to Python values before applying normal payload validation.
+    # Queue payloads are sent as JSON text to avoid implicit Python-to-JS
+    # object conversion differences between local Wrangler and Workers.
+    if isinstance(body, str):
+        try:
+            import json
+            body = json.loads(body)
+        except (TypeError, ValueError):
+            body = None
+
+    # Accept JavaScript proxies too, for compatibility with messages already
+    # published by earlier staging builds.
     converter = getattr(body, "to_py", None)
     if callable(converter):
         body = converter()
