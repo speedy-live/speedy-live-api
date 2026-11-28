@@ -46,6 +46,7 @@ def main():
     with httpx.Client(base_url=BASE, timeout=20) as client:
         customer_token = login(client, EMAIL, PASSWORD)
         admin_token = login(client, "worker-smoke-admin@example.test", PASSWORD)
+        print("E2E: customer and admin login passed", flush=True)
         customer_headers = {"Authorization": f"Bearer {customer_token}"}
         admin_headers = {"Authorization": f"Bearer {admin_token}"}
 
@@ -53,6 +54,7 @@ def main():
         assert client.get("/admin/auth/me", headers=admin_headers).status_code == 200
         assert client.get("/admin/auth/me", headers=customer_headers).status_code == 403
         assert client.get("/auth/me", headers=admin_headers).status_code == 403
+        print("E2E: customer/admin role isolation passed", flush=True)
 
         image_buffer = BytesIO()
         Image.new("RGB", (32, 32), (50, 100, 150)).save(image_buffer, format="PNG")
@@ -66,6 +68,7 @@ def main():
         assert uploaded.status_code == 201, uploaded.text
         asset = uploaded.json()
         media_id = asset["id"]
+        print("E2E: D1 metadata and R2 upload passed", flush=True)
         assert "storage_key" not in asset
         assert asset["consent_active"] is True
 
@@ -76,6 +79,7 @@ def main():
         content = client.get(f"/media/{media_id}/content", headers=customer_headers)
         assert content.status_code == 200
         assert content.content == image_bytes
+        print("E2E: private R2 download and ownership check passed", flush=True)
 
         denied = client.get(f"/media/{media_id}/content", headers=admin_headers)
         assert denied.status_code == 403
@@ -83,6 +87,7 @@ def main():
         deleted = client.delete(f"/media/{media_id}", headers=customer_headers)
         assert deleted.status_code == 200, deleted.text
         assert client.get(f"/media/{media_id}/content", headers=customer_headers).status_code == 404
+        print("E2E: consent withdrawal and photo tombstone passed", flush=True)
 
         completed = False
         for _ in range(12):
