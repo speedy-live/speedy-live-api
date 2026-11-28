@@ -22,7 +22,7 @@ from .d1_media_repository import D1MediaRepository
 from .cloudflare_email import send_verification_email
 from .media_validation import validate_image
 from .config import MAX_UPLOAD_BYTES
-from .worker_crypto import constant_time_equal, hmac_sha256, sha256_hex
+from .worker_crypto import constant_time_equal, hmac_sha256, pbkdf2_sha256, sha256_hex
 
 app = FastAPI(title="SPEEDY LIVE API", version="0.3.0-cloudflare")
 bearer = HTTPBearer(auto_error=False)
@@ -157,9 +157,23 @@ async def health():
 @app.get("/ready")
 async def ready(request: Request):
     env = request.scope.get("env")
+    crypto_ok = False
+    try:
+        crypto_ok = (
+            await sha256_hex(b"speedy-live") == "a9cb5e642e4ff13e0c7e348720dbdc059d12cd22ef61ac61cb537214adb4c904"
+            and await hmac_sha256(b"self-test-key", b"speedy-live") == bytes.fromhex(
+                "b521ccd4fbd839415c81dda5d4e10f5fa12a049d5a0f6100b441bb81fde3d16c"
+            )
+            and await pbkdf2_sha256(
+                "worker-self-test", b"0123456789abcdef", 1000
+            ) == "d28555793b46217fa2e5c97938ce058a3aae05cb874fea2784e799a41fc9ab02"
+        )
+    except Exception:
+        crypto_ok = False
     return {
         "status": "not_ready_for_customer_workloads",
         "runtime": "cloudflare-python-worker",
+        "web_crypto_ok": crypto_ok,
         "d1_configured": bool(env and getattr(env, "DB", None)),
         "r2_configured": bool(env and getattr(env, "MEDIA", None)),
         "email_configured": bool(env and getattr(env, "EMAIL_API_URL", None)
