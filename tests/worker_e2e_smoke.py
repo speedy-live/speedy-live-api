@@ -57,7 +57,15 @@ def queue_job_completed(media_id: str) -> bool:
 
 
 def main():
-    with httpx.Client(base_url=BASE, timeout=60) as client:
+    # Wrangler's local Python Worker bridge can stall when a second request
+    # reuses the first keep-alive socket. Exercise each API call over a fresh
+    # connection so this smoke test measures Worker behavior, not that bridge.
+    with httpx.Client(
+        base_url=BASE,
+        timeout=30,
+        headers={"Connection": "close"},
+        limits=httpx.Limits(max_keepalive_connections=0),
+    ) as client:
         print("E2E: starting customer login", flush=True)
         customer_token = login(client, EMAIL, PASSWORD)
         print("E2E: starting administrator login", flush=True)
