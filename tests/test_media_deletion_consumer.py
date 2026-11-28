@@ -97,3 +97,13 @@ async def test_deletion_consumer_converts_workers_javascript_message_body():
     assert r2.deleted == ["aa/photo.bin"]
     assert message.acked is True
     assert message.retry_delay is None
+
+
+@pytest.mark.asyncio
+async def test_queue_deletion_consumer_parses_json_text_message():
+    d1, r2 = FakeD1(), FakeR2()
+    message = Message('{"media_id":"media-1"}')
+
+    assert await process_deletion_message(message, d1, r2) is True
+    assert r2.deleted == ["aa/photo.bin"]
+    assert message.acked is True
