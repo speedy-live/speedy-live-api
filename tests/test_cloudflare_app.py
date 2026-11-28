@@ -177,7 +177,7 @@ def test_transactional_email_worker_path_uses_platform_fetch(monkeypatch):
         captured["endpoint"] = endpoint
         captured["method"] = options.method
         captured["authorization"] = options.headers.Authorization
-        captured["content_type"] = options.headers.Content_Type if hasattr(options.headers, "Content_Type") else options.headers.__dict__.get("Content-Type")
+        captured["content_type"] = getattr(options.headers, "Content-Type", None)
         captured["body"] = json.loads(options.body)
         return SimpleNamespace(ok=True, status=202)
 
