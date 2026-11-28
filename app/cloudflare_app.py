@@ -35,9 +35,41 @@ CONSENT_PURPOSE = (
 
 def _env(request: Request):
     env = request.scope.get("env")
-    if env is None or getattr(env, "DB", None) is None or getattr(env, "MEDIA", None) is None:
-        raise HTTPException(status_code=503, detail="Cloudflare storage bindings are unavailable")
+    if env is None or getattr(env, "DB", None) is None:
+        raise HTTPException(status_code=503, detail="Cloudflare D1 database binding is unavailable")
     return env
+
+
+def _media_binding(env):
+    bucket = getattr(env, "MEDIA", None)
+    if bucket is None:
+        raise HTTPException(status_code=503, detail="Private media storage is unavailable")
+    return bucket
+
+
+@app.middleware("http")
+async def cloudflare_cors(request: Request, call_next):
+    origin = request.headers.get("origin")
+    env = request.scope.get("env")
+    configured = getattr(env, "ALLOWED_ORIGINS", "") if env else ""
+    allowed = {item.strip() for item in str(configured).split(",") if item.strip()}
+    if request.method == "OPTIONS":
+        if not origin or origin not in allowed:
+            return Response(status_code=403)
+        response = Response(status_code=204)
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
+        response.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
+        response.headers["Access-Control-Max-Age"] = "600"
+        response.headers["Vary"] = "Origin"
+        return response
+    response = await call_next(request)
+    if origin and origin in allowed:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+        response.headers["Vary"] = "Origin"
+    return response
 
 
 def _b64(data: bytes) -> str:
@@ -235,7 +267,7 @@ async def upload_photo(
         raise HTTPException(status_code=415, detail=str(exc)) from exc
 
     env = _env(request)
-    storage = R2PrivateStorage(env.MEDIA)
+    storage = R2PrivateStorage(_media_binding(env))
     repository = D1MediaRepository(env.DB)
     key = f"{uuid.uuid4().hex[:2]}/{uuid.uuid4().hex}.bin"
     await storage.put(key, data, mime_type)
@@ -271,7 +303,7 @@ async def get_photo_content(media_id: str, request: Request, account=Depends(cus
     if not asset or asset["deleted_at"] or not asset["consent_active"]:
         raise HTTPException(status_code=404, detail="Photo not found")
     try:
-        data = await R2PrivateStorage(env.MEDIA).get(asset["storage_key"])
+        data = await R2PrivateStorage(_media_binding(env)).get(asset["storage_key"])
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Photo content not found") from exc
     return Response(
