@@ -23,6 +23,7 @@ from .cloudflare_email import send_verification_email
 from .media_validation import validate_image
 from .config import MAX_UPLOAD_BYTES
 from .worker_crypto import constant_time_equal, hmac_sha256, pbkdf2_sha256, sha256_hex
+from .engine.runtime import swap_engine
 
 app = FastAPI(title="SPEEDY LIVE API", version="0.3.0-cloudflare")
 bearer = HTTPBearer(auto_error=False)
@@ -164,16 +165,17 @@ async def health():
 
 @app.get("/engine/capabilities")
 async def engine_capabilities():
-    """Truthful capability report until a qualified photorealistic model is deployed."""
+    """Report the installed runtime's actual capability; never simulate readiness."""
+    capability = await swap_engine.capability()
     return {
-        "engine_name": "SPEEDY LIVE Photorealistic Swap Engine",
-        "contract_version": "1.0.0",
-        "available": False,
-        "qualified": False,
-        "status": "foundation_only",
-        "supported_modes": [],
-        "planned_modes": ["photo", "face", "body", "full"],
-        "reason": "No qualified photo-conditioned inference runtime is deployed.",
+        "engine_name": capability.name,
+        "contract_version": capability.contract_version,
+        "available": capability.available,
+        "qualified": capability.qualified,
+        "status": capability.status,
+        "supported_modes": list(capability.supported_modes),
+        "planned_modes": list(capability.planned_modes),
+        "reason": capability.reason,
         "live_calling": False,
         "lip_sync": False,
     }
@@ -359,6 +361,7 @@ async def admin_engine_status(request: Request, account=Depends(admin_account)):
         d1_ok = False
     media_configured = bool(getattr(env, "MEDIA_KV", None))
     queue_configured = bool(getattr(env, "MEDIA_DELETIONS", None))
+    capability = await swap_engine.capability()
     return {
         "service": "SPEEDY LIVE",
         "environment": "staging",
@@ -367,11 +370,12 @@ async def admin_engine_status(request: Request, account=Depends(admin_account)):
         "private_media_binding": "configured" if media_configured else "unavailable",
         "deletion_queue_binding": "configured" if queue_configured else "unavailable",
         "photorealistic_swap_engine": {
-            "available": False,
-            "qualified": False,
-            "status": "foundation_only",
-            "planned_modes": ["photo", "face", "body", "full"],
-            "reason": "A qualified photo-conditioned inference runtime is not deployed.",
+            "available": capability.available,
+            "qualified": capability.qualified,
+            "status": capability.status,
+            "supported_modes": list(capability.supported_modes),
+            "planned_modes": list(capability.planned_modes),
+            "reason": capability.reason,
         },
         "live_calling": "not_implemented",
         "recording": "not_implemented",
