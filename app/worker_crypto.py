@@ -17,8 +17,20 @@ def _js_bytes(data: bytes):
 
 def _js_options(value: dict):
     from js import Object
-    from pyodide.ffi import to_js
-    return to_js(value, dict_converter=Object.fromEntries)
+    options = Object.new()
+    for key, item in value.items():
+        if isinstance(item, bytes):
+            item = _js_bytes(item)
+        setattr(options, key, item)
+    return options
+
+
+def _js_array(values):
+    from js import Array
+    result = Array.new()
+    for value in values:
+        result.push(value)
+    return result
 
 
 async def sha256_digest(data: bytes) -> bytes:
@@ -40,7 +52,7 @@ async def pbkdf2_sha256(password: str, salt: bytes, iterations: int = 310_000) -
     except ImportError:
         return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, iterations).hex()
     key = await crypto.subtle.importKey(
-        "raw", _js_bytes(password.encode()), "PBKDF2", False, ["deriveBits"]
+        "raw", _js_bytes(password.encode()), "PBKDF2", False, _js_array(["deriveBits"])
     )
     algorithm = _js_options({
         "name": "PBKDF2",
@@ -62,7 +74,7 @@ async def hmac_sha256(key_bytes: bytes, message: bytes) -> bytes:
         _js_bytes(key_bytes),
         _js_options({"name": "HMAC", "hash": "SHA-256"}),
         False,
-        ["sign"],
+        _js_array(["sign"]),
     )
     signature = await crypto.subtle.sign("HMAC", key, _js_bytes(message))
     return bytes(Uint8Array.new(signature).to_py())
