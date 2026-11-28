@@ -68,9 +68,9 @@ async def test_queue_deletion_consumer_deletes_private_object_and_acks():
 
 
 @pytest.mark.asyncio
-async def test_queue_deletion_consumer_retries_transient_r2_failure():
-    d1, r2, message = FakeD1(), FakeR2(fail=True), Message({"media_id": "media-1"})
-    assert await process_deletion_message(message, d1, r2) is False
+async def test_queue_deletion_consumer_retries_transient_kv_failure():
+    d1, kv, message = FakeD1(), FakeKV(fail=True), Message({"media_id": "media-1"})
+    assert await process_deletion_message(message, d1, kv) is False
     assert message.acked is False
     assert message.retry_delay == 60
     assert any("last_error=?" in call[1] for call in d1.calls if call[0] == "run")
@@ -79,7 +79,7 @@ async def test_queue_deletion_consumer_retries_transient_r2_failure():
 @pytest.mark.asyncio
 async def test_queue_deletion_consumer_acks_invalid_message_without_storage_access():
     message = Message({"unexpected": "payload"})
-    assert await process_deletion_message(message, FakeD1(), FakeR2()) is False
+    assert await process_deletion_message(message, FakeD1(), FakeKV()) is False
     assert message.acked is True
     assert message.retry_delay is None
 
@@ -90,22 +90,22 @@ async def test_deletion_consumer_converts_workers_javascript_message_body():
         def to_py(self):
             return {"media_id": "media-1"}
 
-    d1, kv = FakeD1(), FakeR2()
+    d1, kv = FakeD1(), FakeKV()
     message = Message(JavaScriptMessageBody())
 
-    assert await process_deletion_message(message, d1, r2) is True
-    assert r2.deleted == ["aa/photo.bin"]
+    assert await process_deletion_message(message, d1, kv) is True
+    assert kv.deleted == ["aa/photo.bin"]
     assert message.acked is True
     assert message.retry_delay is None
 
 
 @pytest.mark.asyncio
 async def test_queue_deletion_consumer_parses_json_text_message():
-    d1, r2 = FakeD1(), FakeR2()
+    d1, kv = FakeD1(), FakeKV()
     message = Message('{"media_id":"media-1"}')
 
-    assert await process_deletion_message(message, d1, r2) is True
-    assert r2.deleted == ["aa/photo.bin"]
+    assert await process_deletion_message(message, d1, kv) is True
+    assert kv.deleted == ["aa/photo.bin"]
     assert message.acked is True
 
 
@@ -115,9 +115,9 @@ async def test_queue_deletion_consumer_decodes_javascript_string_proxy():
         def to_py(self):
             return '{"media_id":"media-1"}'
 
-    d1, r2 = FakeD1(), FakeR2()
+    d1, kv = FakeD1(), FakeKV()
     message = Message(JavaScriptStringProxy())
 
-    assert await process_deletion_message(message, d1, r2) is True
-    assert r2.deleted == ["aa/photo.bin"]
+    assert await process_deletion_message(message, d1, kv) is True
+    assert kv.deleted == ["aa/photo.bin"]
     assert message.acked is True
