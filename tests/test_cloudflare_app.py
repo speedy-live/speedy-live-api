@@ -17,13 +17,13 @@ class EmptyD1:
         return ReadyStatement()
 
 
-class EmptyR2:
+class EmptyKV:
     pass
 
 
 ENV = SimpleNamespace(
     DB=EmptyD1(),
-    MEDIA=EmptyR2(),
+    MEDIA_KV=EmptyKV(),
     ALLOWED_ORIGINS="https://speedy-live-website-staging.pages.dev,https://speedy-live-admin-staging.pages.dev",
 )
 
@@ -44,7 +44,7 @@ def test_cloudflare_ready_reports_unqualified_engine_and_missing_email():
     payload = response.json()
     assert payload["d1_configured"] is True
     assert payload["d1_query_ok"] is True
-    assert payload["r2_configured"] is True
+    assert payload["kv_media_configured"] is True
     assert payload["email_configured"] is False
     assert payload["animation_engine"]["available"] is False
 
