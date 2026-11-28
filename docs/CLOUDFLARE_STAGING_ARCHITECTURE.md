@@ -40,7 +40,7 @@ The adapter sends an HTTP POST with Bearer authorization and JSON fields `from`,
 
 CORS is restricted to exact origins in `ALLOWED_ORIGINS`, with credentials enabled. Set only the real staging Pages hostnames; do not use wildcard origins.
 
-The D1/R2 routes, email adapter and role checks have unit/contract tests. They have not yet been exercised against live Cloudflare bindings or a real email provider. Python Workers are currently documented by Cloudflare as beta; validate the dependency bundle (including Pillow) with `pywrangler dev` before creating a staging deployment.
+The D1/R2 routes, email adapter and role checks have unit/contract tests. GitHub Actions also starts the Python Worker locally with simulated D1/R2/Queue bindings and verifies FastAPI health, a real D1 query, and Web Crypto SHA-256/HMAC/PBKDF2. This local runtime smoke test passes. It does not connect to a real Cloudflare account or real email provider. Python Workers are currently documented by Cloudflare as beta; validate the dependency bundle (including Pillow) with `pywrangler dev` before creating a staging deployment.
 
 ## Deployment gates still open
 
@@ -49,7 +49,7 @@ The D1/R2 routes, email adapter and role checks have unit/contract tests. They h
 3. Apply `migrations/0001_initial.sql` to the staging database.
 4. Set `JWT_SECRET` and `EMAIL_API_KEY` as Worker secrets. Set `EMAIL_API_URL`, `EMAIL_FROM`, and exact `ALLOWED_ORIGINS` as Worker variables.
 5. Confirm the chosen email provider accepts the documented HTTP payload and test real verification delivery.
-6. Run `uv sync` and `uv run pywrangler dev` against local Cloudflare bindings; verify Python Workers package compatibility, especially Pillow image validation and multipart uploads.
+6. The CI pipeline already runs `uv sync` and `uv run pywrangler dev` against local bindings. Next, extend that local test to exercise D1 migrations, authenticated upload/download/delete, Queue retries, and Pillow image validation end-to-end.
 7. Test registration, verification, login, logout, customer/admin role separation, photo ownership, consent withdrawal, R2 reads, Queue deletion retries and CORS against local bindings.
 8. Verify the admin hostname has Cloudflare Access protection before publishing it.
 9. Keep the customer UI and admin UI on separate Pages projects; no production deployment without explicit approval.
