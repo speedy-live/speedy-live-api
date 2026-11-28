@@ -38,8 +38,21 @@ def queue_job_completed(media_id: str) -> bool:
         payload = json.loads(result.stdout)
     except json.JSONDecodeError:
         return '"status":"complete"' in result.stdout.replace(" ", "")
-    results = payload.get("results", [])
-    return any(row.get("status") == "complete" for row in results)
+    # Wrangler D1 --json returns a list of statement-result objects
+    # (rather than one object) for --command queries on current releases.
+    if isinstance(payload, list):
+        results = []
+        for statement_result in payload:
+            if isinstance(statement_result, dict):
+                results.extend(statement_result.get("results", []))
+    elif isinstance(payload, dict):
+        results = payload.get("results", [])
+    else:
+        results = []
+    return any(
+        isinstance(row, dict) and row.get("status") == "complete"
+        for row in results
+    )
 
 
 def main():
