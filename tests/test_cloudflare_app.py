@@ -77,3 +77,31 @@ def test_cloudflare_cors_allows_only_configured_staging_origins():
         },
     )
     assert denied.status_code == 403
+
+
+def test_worker_api_enforces_customer_and_admin_roles(monkeypatch):
+    async def fake_auth(request, credentials=None):
+        role = "admin" if credentials and credentials.credentials == "admin-token" else "customer"
+        return (
+            {
+                "id": f"{role}-1",
+                "email": f"{role}@example.test",
+                "role": role,
+                "is_verified": 1,
+                "is_active": 1,
+            },
+            {"jti": "test-jti", "exp": 2_000_000_000},
+        )
+
+    cloudflare_app.app.dependency_overrides[cloudflare_app._account_from_token] = fake_auth
+    try:
+        client = _client()
+        customer_headers = {"Authorization": "Bearer customer-token"}
+        admin_headers = {"Authorization": "Bearer admin-token"}
+
+        assert client.get("/auth/me", headers=customer_headers).status_code == 200
+        assert client.get("/admin/auth/me", headers=customer_headers).status_code == 403
+        assert client.get("/auth/me", headers=admin_headers).status_code == 403
+        assert client.get("/admin/auth/me", headers=admin_headers).status_code == 200
+    finally:
+        cloudflare_app.app.dependency_overrides.pop(cloudflare_app._account_from_token, None)
