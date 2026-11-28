@@ -92,3 +92,14 @@ async def test_verification_resend_limit_is_enforced_by_one_atomic_upsert():
     assert "ON CONFLICT(account_id) DO UPDATE" in sql
     assert "sent_count<3" in sql
     assert "last_sent_at<=?" in sql
+
+
+@pytest.mark.asyncio
+async def test_login_failure_counter_uses_atomic_upsert_and_expired_block_reset():
+    binding = FakeD1()
+    store = D1AccountStore(binding)
+    await store.record_login_failure("user@example.com", "192.0.2.5")
+    sql = binding.calls[-1][1]
+    assert "ON CONFLICT(identity_hash) DO UPDATE" in sql
+    assert "failed_count+1>=5" in sql
+    assert "blocked_until<=?" in sql
