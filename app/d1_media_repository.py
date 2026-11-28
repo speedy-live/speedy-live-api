@@ -1,6 +1,6 @@
 """D1 media metadata repository with ownership-scoped queries.
 
-Storage bytes live in private R2; this repository only stores opaque object keys
+Storage bytes live in private KV staging storage; this repository only stores opaque object keys
 and metadata. Each method is async and receives a request-scoped D1 binding.
 """
 import uuid
@@ -36,7 +36,7 @@ class D1MediaRepository:
         ])
         # Return the values committed by the atomic batch. Avoid a follow-up
         # SELECT that could fail after commit and make the caller delete the
-        # R2 object while leaving its D1 metadata behind.
+        # KV value while leaving its D1 metadata behind.
         return {
             "id": media_id,
             "account_id": account_id,
