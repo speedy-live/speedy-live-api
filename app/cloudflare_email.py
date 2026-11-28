@@ -33,7 +33,7 @@ async def send_verification_email(env, recipient: str, token: str) -> None:
     try:
         # Workers do not provide ordinary outbound TCP sockets. Use the
         # platform Fetch API rather than httpx's socket-based transport.
-        from js import Object, fetch
+        from js import Headers, Object, fetch
     except ImportError:
         async with httpx.AsyncClient(timeout=12.0) as client:
             response = await client.post(
@@ -42,11 +42,12 @@ async def send_verification_email(env, recipient: str, token: str) -> None:
             response.raise_for_status()
         return
 
+    worker_headers = Headers.new()
+    for name, value in headers.items():
+        worker_headers.set(name, value)
     options = Object.new()
     options.method = "POST"
-    options.headers = Object.new()
-    for name, value in headers.items():
-        setattr(options.headers, name, value)
+    options.headers = worker_headers
     options.body = json.dumps(message, separators=(",", ":"))
     response = await fetch(str(endpoint), options)
     if not response.ok:
