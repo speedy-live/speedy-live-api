@@ -148,7 +148,7 @@ async def register(data: dict, request: Request):
     # Do not create accounts until a real email sender is configured; otherwise
     # customers would be stranded with unverified accounts.
     if not getattr(env, "EMAIL_API_URL", None) or not getattr(env, "EMAIL_API_KEY", None):
-        raise HTTPException(status_code=503, detail="Email verification is not configured yet")
+        raise HTTPException(status_code=503, detail="Email verification delivery is not configured yet")
     # Do not create an account until the email sender is fully integrated.
     # This avoids leaving customers with unverified accounts and no way to
     # receive or resend their one-time verification token.
