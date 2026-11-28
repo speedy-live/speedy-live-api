@@ -104,3 +104,126 @@ async def test_pending_deletion_query_excludes_exhausted_retry_records():
     await repo.pending_deletions(limit=100)
     sql = binding.calls[-1][1]
     assert "attempts < 5" in sql
+
+
+class FakeMessage:
+    def __init__(self, body):
+        self.body = body
+        self.acked = False
+        self.retry_delay = None
+
+    def ack(self):
+        self.acked = True
+
+    def retry(self, delaySeconds=None):
+        self.retry_delay = delaySeconds
+
+
+class FakeDeletionRepository:
+    def __init__(self, binding):
+        self.binding = binding
+        self.deleted = False
+        self.failed = None
+
+    async def get_pending_deletion(self, media_id):
+        if self.binding.get("missing"):
+            return None
+        return {"storage_key": "ab/private-photo.bin"}
+
+    async def mark_deletion_success(self, media_id):
+        self.deleted = True
+
+    async def mark_deletion_failure(self, media_id, error):
+        self.failed = error
+
+
+class FakeDeletionStorage:
+    def __init__(self, bucket):
+        self.bucket = bucket
+
+    async def delete(self, key):
+        if self.bucket.get("fail"):
+            raise RuntimeError("temporary R2 failure")
+        self.bucket["deleted_key"] = key
+
+
+@pytest.mark.asyncio
+async def test_deletion_consumer_deletes_object_then_acknowledges(monkeypatch):
+    from app import media_deletion_consumer
+
+    repository = FakeDeletionRepository({})
+    monkeypatch.setattr(
+        media_deletion_consumer, "D1MediaRepository", lambda binding: repository
+    )
+    monkeypatch.setattr(
+        media_deletion_consumer, "R2PrivateStorage", FakeDeletionStorage
+    )
+    bucket = {}
+    message = FakeMessage({"media_id": "media-1"})
+
+    result = await media_deletion_consumer.process_deletion_message(
+        message, {}, bucket
+    )
+
+    assert result is True
+    assert bucket["deleted_key"] == "ab/private-photo.bin"
+    assert repository.deleted is True
+    assert message.acked is True
+    assert message.retry_delay is None
+
+
+@pytest.mark.asyncio
+async def test_deletion_consumer_retries_when_r2_delete_fails(monkeypatch):
+    from app import media_deletion_consumer
+
+    repository = FakeDeletionRepository({})
+    monkeypatch.setattr(
+        media_deletion_consumer, "D1MediaRepository", lambda binding: repository
+    )
+    monkeypatch.setattr(
+        media_deletion_consumer, "R2PrivateStorage", FakeDeletionStorage
+    )
+    message = FakeMessage({"media_id": "media-1"})
+
+    result = await media_deletion_consumer.process_deletion_message(
+        message, {}, {"fail": True}
+    )
+
+    assert result is False
+    assert repository.deleted is False
+    assert repository.failed == "temporary R2 failure"
+    assert message.acked is False
+    assert message.retry_delay == 60
+
+
+@pytest.mark.asyncio
+async def test_deletion_consumer_acknowledges_missing_or_completed_job(monkeypatch):
+    from app import media_deletion_consumer
+
+    repository = FakeDeletionRepository({"missing": True})
+    monkeypatch.setattr(
+        media_deletion_consumer, "D1MediaRepository", lambda binding: repository
+    )
+    monkeypatch.setattr(
+        media_deletion_consumer, "R2PrivateStorage", FakeDeletionStorage
+    )
+    message = FakeMessage({"media_id": "already-finished"})
+
+    result = await media_deletion_consumer.process_deletion_message(
+        message, {}, {}
+    )
+
+    assert result is True
+    assert message.acked is True
+
+
+@pytest.mark.asyncio
+async def test_deletion_consumer_acknowledges_invalid_message():
+    from app.media_deletion_consumer import process_deletion_message
+
+    message = FakeMessage({"unexpected": "payload"})
+    result = await process_deletion_message(message, None, None)
+
+    assert result is False
+    assert message.acked is True
+    assert message.retry_delay is None
