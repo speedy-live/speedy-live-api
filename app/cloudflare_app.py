@@ -23,6 +23,8 @@ from .cloudflare_email import send_verification_email
 from .media_validation import validate_image
 from .config import MAX_UPLOAD_BYTES
 from .worker_crypto import constant_time_equal, hmac_sha256, pbkdf2_sha256, sha256_hex
+from .engine.runtime import swap_engine
+from .engine.contract import IdentityManifest, IdentityPhoto, SwapMode, validate_identity_manifest
 
 app = FastAPI(title="SPEEDY LIVE API", version="0.3.0-cloudflare")
 bearer = HTTPBearer(auto_error=False)
@@ -162,6 +164,24 @@ def _email(value: str) -> str:
 async def health():
     return {"status": "ok", "service": "speedy-live-api-cloudflare"}
 
+@app.get("/engine/capabilities")
+async def engine_capabilities():
+    """Report the installed runtime's actual capability; never simulate readiness."""
+    capability = await swap_engine.capability()
+    return {
+        "engine_name": capability.name,
+        "contract_version": capability.contract_version,
+        "available": capability.available,
+        "qualified": capability.qualified,
+        "status": capability.status,
+        "supported_modes": list(capability.supported_modes),
+        "planned_modes": list(capability.planned_modes),
+        "reason": capability.reason,
+        "live_calling": False,
+        "lip_sync": False,
+    }
+
+
 
 @app.get("/ready")
 async def ready(request: Request):
@@ -208,7 +228,11 @@ async def ready(request: Request):
         "email_configured": bool(env and getattr(env, "EMAIL_API_URL", None)
                                  and getattr(env, "EMAIL_API_KEY", None)
                                  and getattr(env, "EMAIL_FROM", None)),
-        "animation_engine": {"available": False, "qualified": False},
+        "animation_engine": {
+            "available": (await swap_engine.capability()).available,
+            "qualified": (await swap_engine.capability()).qualified,
+            "status": (await swap_engine.capability()).status,
+        },
         "live_calling": "not_implemented",
         "recording": "not_implemented",
     }
@@ -330,6 +354,38 @@ async def customer_me(account=Depends(customer_account)):
 async def admin_me(account=Depends(admin_account)):
     return {"id": account["id"], "email": account["email"], "role": "admin", "is_verified": True}
 
+@app.get("/admin/engine/status")
+async def admin_engine_status(request: Request, account=Depends(admin_account)):
+    """Protected operational snapshot; never reports an uninstalled model as ready."""
+    env = _env(request)
+    d1_ok = False
+    try:
+        probe = await D1Store(env.DB).first("SELECT 1 AS ready")
+        d1_ok = bool(probe and int(probe.get("ready", 0)) == 1)
+    except Exception:
+        d1_ok = False
+    media_configured = bool(getattr(env, "MEDIA_KV", None))
+    queue_configured = bool(getattr(env, "MEDIA_DELETIONS", None))
+    capability = await swap_engine.capability()
+    return {
+        "service": "SPEEDY LIVE",
+        "environment": "staging",
+        "api": "online",
+        "database": "online" if d1_ok else "unavailable",
+        "private_media_binding": "configured" if media_configured else "unavailable",
+        "deletion_queue_binding": "configured" if queue_configured else "unavailable",
+        "photorealistic_swap_engine": {
+            "available": capability.available,
+            "qualified": capability.qualified,
+            "status": capability.status,
+            "supported_modes": list(capability.supported_modes),
+            "planned_modes": list(capability.planned_modes),
+            "reason": capability.reason,
+        },
+        "live_calling": "not_implemented",
+        "recording": "not_implemented",
+    }
+
 
 def _public_asset(asset: dict) -> dict:
     return {
@@ -372,6 +428,127 @@ async def upload_photo(
         await storage.delete(key)
         raise
     return _public_asset(asset) | {"width": width, "height": height}
+
+
+@app.get("/admin/identities/summary")
+async def admin_identity_summary(request: Request, account=Depends(admin_account)):
+    """Privacy-preserving identity inventory; never returns customer photos or manifests."""
+    env = _env(request)
+    row = await D1Store(env.DB).first(
+        """SELECT COUNT(*) AS total,
+                  SUM(CASE WHEN deleted_at IS NULL THEN 1 ELSE 0 END) AS active,
+                  SUM(CASE WHEN deleted_at IS NOT NULL THEN 1 ELSE 0 END) AS deleted
+           FROM photo_identities"""
+    )
+    return {
+        "total_identities": int((row or {}).get("total") or 0),
+        "active_identities": int((row or {}).get("active") or 0),
+        "deleted_identities": int((row or {}).get("deleted") or 0),
+        "photos_visible_to_admin": False,
+        "engine_status": "foundation_only",
+    }
+
+
+@app.post("/identities", status_code=201)
+async def create_identity(data: dict, request: Request, account=Depends(customer_account)):
+    """Register a consented identity manifest using only this customer's stored photos."""
+    env = _env(request)
+    photos_data = data.get("photos")
+    modes_data = data.get("requested_modes")
+    if not isinstance(photos_data, list) or not isinstance(modes_data, list):
+        raise HTTPException(status_code=422, detail="Photos and requested swap modes are required")
+    try:
+        photos = tuple(IdentityPhoto(
+            media_id=str(item["media_id"]),
+            mime_type=str(item["mime_type"]),
+            width=int(item["width"]),
+            height=int(item["height"]),
+            sha256=str(item["sha256"]),
+        ) for item in photos_data)
+        manifest = IdentityManifest(
+            identity_id=str(data.get("identity_id") or uuid.uuid4()),
+            owner_account_id=account["id"],
+            photos=photos,
+            consent_granted=data.get("consent_granted") is True,
+            consent_purpose=str(data.get("consent_purpose", "")),
+            consent_version=str(data.get("consent_version", "")),
+            consented_at=str(data.get("consented_at", "")),
+            requested_modes=tuple(SwapMode(mode) for mode in modes_data),
+            contract_version=str(data.get("contract_version", "1.0.0")),
+        )
+        validate_identity_manifest(manifest, expected_owner=account["id"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc) or "Identity manifest is invalid") from exc
+
+    for photo in manifest.photos:
+        stored = await D1MediaRepository(env.DB).get_asset(account["id"], photo.media_id)
+        if (not stored or stored["deleted_at"] or not stored["consent_active"]
+                or stored["mime_type"] != photo.mime_type
+                or int(stored["byte_size"]) <= 0
+                or stored["sha256"].lower() != photo.sha256.lower()):
+            raise HTTPException(status_code=422, detail="Every identity photo must be an active, owned upload")
+    manifest_json = json.dumps({
+        "contract_version": manifest.contract_version,
+        "identity_id": manifest.identity_id,
+        "owner_account_id": account["id"],
+        "photos": [photo.__dict__ for photo in manifest.photos],
+        "consent": {
+            "granted": True,
+            "purpose": manifest.consent_purpose,
+            "version": manifest.consent_version,
+            "granted_at": manifest.consented_at,
+        },
+        "requested_modes": [mode.value for mode in manifest.requested_modes],
+    }, separators=(",", ":"))
+    await D1Store(env.DB).run(
+        """INSERT INTO photo_identities
+           (id,account_id,manifest_json,consent_version,created_at,deleted_at)
+           VALUES(?,?,?,?,?,NULL)""",
+        (manifest.identity_id, account["id"], manifest_json,
+         manifest.consent_version, manifest.consented_at),
+    )
+    return {
+        "identity_id": manifest.identity_id,
+        "status": "registered",
+        "engine_status": "foundation_only",
+        "message": "Identity manifest saved. Photorealistic reconstruction is not yet deployed.",
+    }
+
+
+@app.get("/identities")
+async def list_identities(request: Request, account=Depends(customer_account)):
+    env = _env(request)
+    rows = await D1Store(env.DB).all(
+        """SELECT id,manifest_json,consent_version,created_at
+           FROM photo_identities WHERE account_id=? AND deleted_at IS NULL
+           ORDER BY created_at DESC LIMIT 100""",
+        (account["id"],),
+    )
+    items = []
+    for row in rows:
+        manifest = json.loads(row["manifest_json"])
+        items.append({
+            "identity_id": row["id"],
+            "created_at": row["created_at"],
+            "consent_version": row["consent_version"],
+            "photo_count": len(manifest.get("photos", [])),
+            "requested_modes": manifest.get("requested_modes", []),
+            "engine_status": "foundation_only",
+        })
+    return {"items": items}
+
+
+@app.delete("/identities/{identity_id}")
+async def delete_identity(identity_id: str, request: Request, account=Depends(customer_account)):
+    env = _env(request)
+    result = await D1Store(env.DB).run(
+        """UPDATE photo_identities SET deleted_at=?
+           WHERE id=? AND account_id=? AND deleted_at IS NULL""",
+        (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), identity_id, account["id"]),
+    )
+    if result["changes"] != 1:
+        raise HTTPException(status_code=404, detail="Identity not found")
+    return {"message": "Identity manifest deleted and no longer available for processing."}
 
 
 @app.get("/media")
