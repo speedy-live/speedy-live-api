@@ -80,6 +80,21 @@ async def test_d1_account_revocation_and_login_throttle_use_bound_parameters():
     await store.clear_login_failures("user@example.com", "192.0.2.1")
     await store.revoke_token("token-id", 1900000000)
     assert await store.token_is_revoked("token-id") is False
+
+    # Both paths must await the async identity hash and bind the same digest.
+    failure_call = next(
+        call for call in binding.calls
+        if call[0] == "run" and "INSERT INTO login_attempts" in call[1]
+    )
+    clear_call = next(
+        call for call in binding.calls
+        if call[0] == "run" and "DELETE FROM login_attempts" in call[1]
+    )
+    failure_identity = failure_call[2][0]
+    clear_identity = clear_call[2][0]
+    assert isinstance(failure_identity, str)
+    assert len(failure_identity) == 64
+    assert failure_identity == clear_identity
     assert all("?" in call[1] for call in binding.calls if call[0] in ("run", "first"))
 
 
