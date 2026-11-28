@@ -99,7 +99,10 @@ async def _account_from_token(request: Request, credentials: HTTPAuthorizationCr
     if credentials is None:
         raise HTTPException(status_code=401, detail="Authentication required")
     env = _env(request)
+    debug = str(getattr(env, "DEBUG", "")).lower() == "true"
     try:
+        if debug:
+            print("SPEEDY LIVE auth: validating access token")
         header, payload, signature = credentials.credentials.split(".")
         header_data = json.loads(base64.urlsafe_b64decode(header + "=" * (-len(header) % 4)))
         if header_data != {"alg": "HS256", "typ": "JWT"}:
@@ -109,6 +112,8 @@ async def _account_from_token(request: Request, credentials: HTTPAuthorizationCr
         actual = base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4))
         if not constant_time_equal(expected, actual):
             raise ValueError("signature")
+        if debug:
+            print("SPEEDY LIVE auth: signature valid")
         claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
         if claims.get("iss") != "speedy-live-api" or int(claims.get("exp", 0)) <= int(time.time()):
             raise ValueError("expiry")
@@ -117,7 +122,11 @@ async def _account_from_token(request: Request, credentials: HTTPAuthorizationCr
         store = D1AccountStore(env.DB)
         if await store.token_is_revoked(claims["jti"]):
             raise ValueError("revoked")
+        if debug:
+            print("SPEEDY LIVE auth: token revocation check passed")
         account = await store.get(claims["sub"])
+        if debug:
+            print("SPEEDY LIVE auth: account lookup completed")
         if (not account or not account["is_active"] or not account["is_verified"]
                 or account["role"] != claims["role"]):
             raise ValueError("account")
