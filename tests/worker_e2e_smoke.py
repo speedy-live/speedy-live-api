@@ -169,7 +169,7 @@ def main():
             time.sleep(1)
         assert queued, "Deletion request was not persisted in the D1 Queue table"
         print("E2E: durable deletion Queue enqueue passed", flush=True)
-        assert client.get(f"/media/{media_id}/content", headers=customer_headers).status_code == 404
+        assert get_with_retry(client, f"/media/{media_id}/content", headers=customer_headers).status_code == 404
 
     print("Worker end-to-end smoke test passed: login, role isolation, D1, KV upload/read/delete, Queue cleanup.")
 
