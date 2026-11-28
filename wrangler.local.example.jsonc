@@ -17,10 +17,10 @@
       "migrations_dir": "migrations"
     }
   ],
-  "r2_buckets": [
+  "kv_namespaces": [
     {
-      "binding": "MEDIA",
-      "bucket_name": "speedy-live-local-check-media"
+      "binding": "MEDIA_KV",
+      "id": "00000000000000000000000000000001"
     }
   ],
   "triggers": {
