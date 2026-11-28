@@ -35,9 +35,12 @@ jobs:
         shell: bash
         run: |
           cp wrangler.local.example.jsonc wrangler.jsonc
-          timeout 180s uv run pywrangler dev --ip 127.0.0.1 --port 8787 > worker-local.log 2>&1 &
+          setsid timeout 180s uv run pywrangler dev --ip 127.0.0.1 --port 8787 > worker-local.log 2>&1 &
           worker_pid=$!
-          cleanup() { kill "$worker_pid" 2>/dev/null || true; }
+          cleanup() {
+            kill -- -"$worker_pid" 2>/dev/null || true
+            wait "$worker_pid" 2>/dev/null || true
+          }
           trap cleanup EXIT
           for attempt in $(seq 1 90); do
             if curl --max-time 5 -fsS http://127.0.0.1:8787/health > /tmp/worker-health.json; then
