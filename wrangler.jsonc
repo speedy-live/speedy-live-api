@@ -1,0 +1,47 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "speedy-live-api-staging-v2",
+  "main": "worker.py",
+  "compatibility_date": "2026-11-28",
+  "compatibility_flags": ["python_workers"],
+  "vars": {
+    "ALLOWED_ORIGINS": "https://speedy-live-website-staging.pages.dev,https://speedy-live-admin-staging.pages.dev"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "speedy-live-staging-db",
+      "database_id": "4313242c-c297-494a-a809-d727ad40b25a",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "MEDIA_KV",
+      "id": "3cfa4e30008144c39a1ed1adf4bf958f"
+    }
+  ],
+  "queues": {
+    "producers": [
+      {
+        "binding": "MEDIA_DELETIONS",
+        "queue": "speedy-live-media-deletions-staging"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "speedy-live-media-deletions-staging",
+        "max_batch_size": 10,
+        "max_batch_timeout": 5,
+        "max_retries": 5,
+        "dead_letter_queue": "speedy-live-media-deletions-dlq-staging"
+      }
+    ]
+  },
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  },
+  "observability": {
+    "enabled": true
+  }
+}
