@@ -149,14 +149,10 @@ async def register(data: dict, request: Request):
     # customers would be stranded with unverified accounts.
     if not getattr(env, "EMAIL_API_URL", None) or not getattr(env, "EMAIL_API_KEY", None):
         raise HTTPException(status_code=503, detail="Email verification is not configured yet")
-    store = D1AccountStore(env.DB)
-    if await store.get_by_email(email):
-        return {"message": "If registration can proceed, a verification email will be sent."}
-    account = await store.create(email, password, role="customer")
-    token = await store.issue_email_token(account["id"])
-    # HTTP email adapter is added separately once the owner chooses/configures
-    # the provider's exact request contract. Never log or return this token.
-    raise HTTPException(status_code=503, detail="Email provider adapter is not enabled yet")
+    # Do not create an account until the email sender is fully integrated.
+    # This avoids leaving customers with unverified accounts and no way to
+    # receive or resend their one-time verification token.
+    raise HTTPException(status_code=503, detail="Email verification delivery is not enabled yet")
 
 
 @app.post("/auth/verify-email")
