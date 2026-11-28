@@ -1,42 +1,70 @@
 # SPEEDY LIVE — Backend API
 
-This is the staging FastAPI backend foundation. It is not a production-ready API.
+This repository contains two separate staging execution paths:
 
-## Currently implemented on staging-organization
-- FastAPI application and health/readiness endpoints.
-- SQLite account records with salted PBKDF2-HMAC-SHA256 password hashes.
-- Customer registration, email verification tokens and sign-in.
-- 30-minute HS256 bearer tokens, with account status and role rechecked on protected requests.
-- Separate customer identity and administrator identity routes.
-- Logout endpoint with persistent access-token revocation; revoked JWTs are rejected.
-- Authenticated customer-only photo upload/list/metadata/content/delete endpoints.
+1. A local FastAPI service using SQLite and private local media storage.
+2. A Cloudflare Python Worker implementation using D1, R2 and a Queue.
+
+Neither path is production-ready. The Worker source is not deployed to Cloudflare.
+
+## Implemented in source
+
+- FastAPI health and readiness endpoints.
+- Customer registration, email verification and sign-in.
+- Salted PBKDF2-HMAC-SHA256 password hashing.
+- 30-minute HS256 bearer tokens, logout revocation and protected identity routes.
+- Separate customer and administrator identity checks.
+- Trusted administrator provisioning through a controlled local script; no public admin signup.
+- Database-backed failed-login throttling and verification-resend limits.
+- Authenticated customer photo upload, listing, metadata/content retrieval and deletion.
 - Explicit per-photo consent, image validation and private local staging storage.
-- Retryable private-media deletion queue and operator-run cleanup script.
-- Trusted administrator provisioning through a controlled local script; no public admin signup endpoint.
-- Database-backed failed-login throttling (five failures in a 15-minute window trigger a 15-minute block).
-- Optional exact-origin CORS configuration.
-- GitHub Actions tests for account verification, login, role separation and throttling.
+- Retryable local media-deletion workflow.
+- Cloudflare Worker entrypoint and FastAPI ASGI adapter.
+- D1 account/media/deletion repository adapters and R2 private media storage.
+- Queue consumer and scheduled recovery for pending media deletion.
+- Worker-side auth, role checks, token revocation and readiness checks.
+- GitHub Actions unit and local Worker integration workflow.
 
-## Not implemented yet
-- Production database/migrations and backups.
-- Password reset, logout/token revocation, refresh tokens, MFA and comprehensive rate limiting for registration/resend/verification.
+## Important validation limits
+
+The presence of source code is not proof that the Cloudflare Worker integration works. The latest GitHub Actions run must pass, including the local D1/R2/Queue smoke test, before those bindings are treated as verified.
+
+The current Worker smoke test covers customer/admin login, role separation, D1 metadata, R2 upload/read/delete and Queue cleanup. It does not qualify the service for real customer workloads.
+
+## Not implemented or not yet qualified
+
+- Production deployment, production database/backups and operational recovery.
+- Password reset, MFA, refresh tokens and comprehensive rate limiting.
 - Durable email outbox, delivery retries and provider monitoring.
-- Durable shared object storage, encryption at rest, malware scanning, quotas and automated retention/deletion scheduling.
-- Processing jobs, GPU scheduling, real portrait/full-body inference, qualified model loader.
-- WebRTC signaling/live calling, recording, playback and download.
-- Complete administrator dashboard endpoints, audit trail, customer support and operational controls.
-- Production deployment configuration and security review.
+- Malware scanning, storage quotas and automated retention/deletion policy.
+- Photo-to-human animation inference, qualified models/weights, GPU scheduling and processing jobs.
+- WebRTC signaling, live calling, recording, playback and download.
+- Complete administrator API operations, audit trail, customer support and platform controls.
+- Full security review, load testing and mobile/browser compatibility qualification.
 
-## Important deployment restrictions
+## Configuration
+
+### Local FastAPI service
+
+The local service uses these environment variables where applicable:
+
+- `SPEEDY_JWT_SECRET` — required, at least 32 characters.
+- `SPEEDY_ALLOWED_ORIGINS` — comma-separated exact frontend origins.
+- `SPEEDY_DATABASE_PATH` — optional SQLite database path.
+- `SPEEDY_PRIVATE_MEDIA_DIR` — optional private media directory.
+
+Email delivery for the local service uses its configured SMTP settings. Never commit credentials.
+
+### Cloudflare Worker
+
+The local Wrangler example documents the D1 binding `DB`, R2 binding `MEDIA`, Queue producer `MEDIA_DELETIONS`, and local-only `JWT_SECRET` / `ALLOWED_ORIGINS` variables.
+
+Worker email delivery expects `EMAIL_API_URL`, `EMAIL_API_KEY`, and `EMAIL_FROM`. Configure these only as deployment secrets/variables after selecting and testing an email provider. Do not place secrets in Git or frontend `VITE_*` variables.
+
+## Deployment restrictions
+
 - Do not expose this staging API to real customers.
-- Configure `SPEEDY_JWT_SECRET` (at least 32 characters) and SMTP values only as hosting secrets; never commit them.
-- Set `SPEEDY_ALLOWED_ORIGINS` to exact HTTPS frontend origins.
-- SQLite is suitable only for this initial staging foundation, not a multi-instance production service.
-- Admin provisioning script must be run only by a trusted operator on a controlled host.
-- The repositories are intentionally public; never commit credentials, private customer data, photos, audio/video, databases or model weights.
-
-## Source history
-The original repository branch inspected during the source reconciliation contained research documents and a browser movement prototype, not the previously described FastAPI backend files. This API foundation is therefore being developed explicitly on this repository's staging branch rather than claiming an unverified migration.
-
-## Hosting
-The Python/FastAPI backend is a separate service. Cloudflare Pages hosts static frontends, not Python inference. GPU/model hosting requires a separate cost and licensing decision.
+- The three application repositories have not been deployed to Cloudflare staging.
+- Do not create or change production resources without explicit owner approval.
+- Keep credentials, tokens, private keys, customer photos, databases and model weights out of these public repositories.
+- Cloudflare Pages is for static frontends; Python inference/GPU hosting requires a separate deployment and cost decision.
