@@ -3,7 +3,7 @@
 This repository contains two separate staging execution paths:
 
 1. A local FastAPI service using SQLite and private local media storage.
-2. A Cloudflare Python Worker implementation using D1, R2 and a Queue.
+2. A Cloudflare Python Worker implementation using D1, KV and a Queue.
 
 Neither path is production-ready. The Worker source is not deployed to Cloudflare.
 
@@ -20,16 +20,16 @@ Neither path is production-ready. The Worker source is not deployed to Cloudflar
 - Explicit per-photo consent, image validation and private local staging storage.
 - Retryable local media-deletion workflow.
 - Cloudflare Worker entrypoint and FastAPI ASGI adapter.
-- D1 account/media/deletion repository adapters and R2 private media storage.
+- D1 account/media/deletion repository adapters and KV private media storage for capped staging photo uploads.
 - Queue consumer and scheduled recovery for pending media deletion.
 - Worker-side auth, role checks, token revocation and readiness checks.
 - GitHub Actions unit and local Worker integration workflow.
 
 ## Important validation limits
 
-The presence of source code is not proof that the Cloudflare Worker integration works. The latest GitHub Actions run must pass, including the local D1/R2/Queue smoke test, before those bindings are treated as verified.
+The presence of source code is not proof that the Cloudflare Worker integration works. The latest GitHub Actions run must pass, including the local D1/KV/Queue smoke test, before those bindings are treated as verified.
 
-The current Worker smoke test covers customer/admin login, role separation, D1 metadata, R2 upload/read/delete and Queue cleanup. It does not qualify the service for real customer workloads.
+The current Worker smoke test covers customer/admin login, role separation, D1 metadata, KV upload/read/delete and Queue cleanup. It does not qualify the service for real customer workloads.
 
 ## Not implemented or not yet qualified
 
@@ -57,7 +57,7 @@ Email delivery for the local service uses its configured SMTP settings. Never co
 
 ### Cloudflare Worker
 
-The local Wrangler example documents the D1 binding `DB`, R2 binding `MEDIA`, Queue producer `MEDIA_DELETIONS`, and local-only `JWT_SECRET` / `ALLOWED_ORIGINS` variables.
+The local Wrangler example documents the D1 binding `DB`, KV binding `MEDIA_KV`, Queue producer `MEDIA_DELETIONS`, and local-only `JWT_SECRET` / `ALLOWED_ORIGINS` variables.
 
 Worker email delivery expects `EMAIL_API_URL`, `EMAIL_API_KEY`, and `EMAIL_FROM`. Configure these only as deployment secrets/variables after selecting and testing an email provider. Do not place secrets in Git or frontend `VITE_*` variables.
 
