@@ -47,7 +47,7 @@ class D1MediaRepository:
             "sha256": sha256,
             "created_at": created,
             "deleted_at": None,
-            "consent_active": 1,
+            "consent_active": True,
         }
 
     async def get_asset(self, account_id: str, media_id: str):
