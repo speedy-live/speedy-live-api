@@ -6,9 +6,15 @@ from fastapi.testclient import TestClient
 from app import cloudflare_app
 
 
+class ReadyStatement:
+    async def first(self):
+        return {"ready": 1}
+
+
 class EmptyD1:
     def prepare(self, sql):
-        raise AssertionError("This request must not access D1 before email is configured")
+        assert sql == "SELECT 1 AS ready"
+        return ReadyStatement()
 
 
 class EmptyR2:
@@ -37,6 +43,7 @@ def test_cloudflare_ready_reports_unqualified_engine_and_missing_email():
     assert response.status_code == 200
     payload = response.json()
     assert payload["d1_configured"] is True
+    assert payload["d1_query_ok"] is True
     assert payload["r2_configured"] is True
     assert payload["email_configured"] is False
     assert payload["animation_engine"]["available"] is False
