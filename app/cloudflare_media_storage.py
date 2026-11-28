@@ -1,43 +1,58 @@
-"""Private Cloudflare R2 object adapter.
+"""Private Cloudflare KV media adapter for capped staging photo storage.
 
-Only opaque, server-generated storage keys should be passed to this module.
-Never expose the bucket binding or object keys to customer-facing clients.
+KV is used only because the staging account does not currently have R2.
+It is not a production object-storage substitute. Keys are opaque and
+server-generated; values are base64 encoded to keep the Python/JS binding
+interop predictable.
 """
+import base64
+import binascii
 from typing import Any
 
+MAX_KV_VALUE_BYTES = 25 * 1024 * 1024
 
-class R2PrivateStorage:
-    def __init__(self, bucket: Any):
-        if bucket is None:
-            raise RuntimeError("Cloudflare R2 binding MEDIA is unavailable")
-        self._bucket = bucket
+
+def _validate_key(key: str) -> None:
+    if not isinstance(key, str) or not key or key.startswith("/") or ".." in key.split("/"):
+        raise ValueError("Invalid private media key")
+
+
+def _python_string(value: Any) -> str:
+    converter = getattr(value, "to_py", None)
+    if callable(converter):
+        value = converter()
+    if not isinstance(value, str):
+        raise TypeError("Cloudflare KV returned a non-text media value")
+    return value
+
+
+class KVPrivateStorage:
+    def __init__(self, namespace: Any):
+        if namespace is None:
+            raise RuntimeError("Cloudflare KV binding MEDIA_KV is unavailable")
+        self._namespace = namespace
 
     async def put(self, key: str, data: bytes, content_type: str) -> None:
-        if not key or key.startswith("/") or ".." in key.split("/"):
-            raise ValueError("Invalid private media key")
-        await self._bucket.put(
-            key,
-            data,
-            httpMetadata={"contentType": content_type},
-            customMetadata={"visibility": "private"},
-        )
+        _validate_key(key)
+        if not isinstance(data, (bytes, bytearray, memoryview)):
+            raise TypeError("Private media data must be bytes")
+        encoded = base64.b64encode(bytes(data)).decode("ascii")
+        if len(encoded.encode("utf-8")) > MAX_KV_VALUE_BYTES:
+            raise ValueError("Photo is too large for the staging KV media limit")
+        # Content type is retained in D1 metadata; KV stores only opaque bytes.
+        await self._namespace.put(key, encoded)
 
     async def get(self, key: str) -> bytes:
-        if not key or key.startswith("/") or ".." in key.split("/"):
-            raise ValueError("Invalid private media key")
-        obj = await self._bucket.get(key)
-        if obj is None or not hasattr(obj, "arrayBuffer"):
+        _validate_key(key)
+        value = await self._namespace.get(key)
+        if value is None:
             raise FileNotFoundError("Private media object not found")
-        buffer = await obj.arrayBuffer()
-        if isinstance(buffer, (bytes, bytearray, memoryview)):
-            return bytes(buffer)
+        encoded = _python_string(value)
         try:
-            from js import Uint8Array
-            return bytes(Uint8Array.new(buffer).to_py())
-        except Exception:
-            return bytes(buffer)
+            return base64.b64decode(encoded, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError("Stored private media value is corrupted") from exc
 
     async def delete(self, key: str) -> None:
-        if not key or key.startswith("/") or ".." in key.split("/"):
-            raise ValueError("Invalid private media key")
-        await self._bucket.delete(key)
+        _validate_key(key)
+        await self._namespace.delete(key)
