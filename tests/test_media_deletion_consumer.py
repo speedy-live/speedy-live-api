@@ -33,14 +33,14 @@ class FakeD1:
         return Statement(sql, self.calls)
 
 
-class FakeR2:
+class FakeKV:
     def __init__(self, fail=False):
         self.fail = fail
         self.deleted = []
 
     async def delete(self, key):
         if self.fail:
-            raise RuntimeError("temporary R2 failure")
+            raise RuntimeError("temporary KV failure")
         self.deleted.append(key)
 
 
