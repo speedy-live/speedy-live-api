@@ -6,7 +6,8 @@
   "compatibility_flags": ["python_workers"],
   "vars": {
     "ALLOWED_ORIGINS": "http://127.0.0.1:5173",
-    "JWT_SECRET": "local-only-test-secret-do-not-use-in-any-deployment-123456"
+    "JWT_SECRET": "local-only-test-secret-do-not-use-in-any-deployment-123456",
+    "DEBUG": "true"
   },
   "d1_databases": [
     {
