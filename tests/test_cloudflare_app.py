@@ -14,23 +14,25 @@ class EmptyR2:
     pass
 
 
-def _client(monkeypatch):
-    env = SimpleNamespace(DB=EmptyD1(), MEDIA=EmptyR2())
-    original = cloudflare_app.app.middleware_stack
-    cloudflare_app.app.middleware_stack = None
+ENV = SimpleNamespace(
+    DB=EmptyD1(),
+    MEDIA=EmptyR2(),
+    ALLOWED_ORIGINS="https://speedy-live-website-staging.pages.dev,https://speedy-live-admin-staging.pages.dev",
+)
 
-    @cloudflare_app.app.middleware("http")
-    async def inject_env(request, call_next):
-        request.scope["env"] = env
-        return await call_next(request)
 
-    client = TestClient(cloudflare_app.app)
-    return client
+@cloudflare_app.app.middleware("http")
+async def inject_test_env(request, call_next):
+    request.scope["env"] = ENV
+    return await call_next(request)
+
+
+def _client():
+    return TestClient(cloudflare_app.app)
 
 
 def test_cloudflare_ready_reports_unqualified_engine_and_missing_email():
-    client = _client(None)
-    response = client.get("/ready")
+    response = _client().get("/ready")
     assert response.status_code == 200
     payload = response.json()
     assert payload["d1_configured"] is True
@@ -40,17 +42,38 @@ def test_cloudflare_ready_reports_unqualified_engine_and_missing_email():
 
 
 def test_cloudflare_registration_does_not_create_orphan_account_without_email():
-    client = _client(None)
-    response = client.post("/auth/register", json={
+    response = _client().post("/auth/register", json={
         "email": "person@example.com", "password": "a-long-password-123"
     })
     assert response.status_code == 503
     assert "Email verification delivery" in response.json()["detail"]
 
 
-def test_cloudflare_login_requires_valid_payload_and_email_verification():
-    client = _client(None)
-    response = client.post("/auth/login", json={
+def test_cloudflare_login_rejects_invalid_email_before_database_access():
+    response = _client().post("/auth/login", json={
         "email": "not-an-email", "password": "password"
     })
     assert response.status_code == 422
+
+
+def test_cloudflare_cors_allows_only_configured_staging_origins():
+    allowed = _client().options(
+        "/auth/login",
+        headers={
+            "Origin": "https://speedy-live-website-staging.pages.dev",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+    assert allowed.status_code == 204
+    assert allowed.headers["access-control-allow-origin"] == "https://speedy-live-website-staging.pages.dev"
+    assert allowed.headers["access-control-allow-credentials"] == "true"
+
+    denied = _client().options(
+        "/auth/login",
+        headers={
+            "Origin": "https://attacker.example",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert denied.status_code == 403
