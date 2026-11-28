@@ -347,6 +347,36 @@ async def customer_me(account=Depends(customer_account)):
 async def admin_me(account=Depends(admin_account)):
     return {"id": account["id"], "email": account["email"], "role": "admin", "is_verified": True}
 
+@app.get("/admin/engine/status")
+async def admin_engine_status(request: Request, account=Depends(admin_account)):
+    """Protected operational snapshot; never reports an uninstalled model as ready."""
+    env = _env(request)
+    d1_ok = False
+    try:
+        probe = await D1Store(env.DB).first("SELECT 1 AS ready")
+        d1_ok = bool(probe and int(probe.get("ready", 0)) == 1)
+    except Exception:
+        d1_ok = False
+    media_configured = bool(getattr(env, "MEDIA_KV", None))
+    queue_configured = bool(getattr(env, "MEDIA_DELETIONS", None))
+    return {
+        "service": "SPEEDY LIVE",
+        "environment": "staging",
+        "api": "online",
+        "database": "online" if d1_ok else "unavailable",
+        "private_media_binding": "configured" if media_configured else "unavailable",
+        "deletion_queue_binding": "configured" if queue_configured else "unavailable",
+        "photorealistic_swap_engine": {
+            "available": False,
+            "qualified": False,
+            "status": "foundation_only",
+            "planned_modes": ["photo", "face", "body", "full"],
+            "reason": "A qualified photo-conditioned inference runtime is not deployed.",
+        },
+        "live_calling": "not_implemented",
+        "recording": "not_implemented",
+    }
+
 
 def _public_asset(asset: dict) -> dict:
     return {
