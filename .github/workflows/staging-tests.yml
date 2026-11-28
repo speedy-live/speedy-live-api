@@ -51,4 +51,4 @@ jobs:
           cat /tmp/worker-health.json
           curl -fsS http://127.0.0.1:8787/ready > /tmp/worker-ready.json
           cat /tmp/worker-ready.json
-          python -c "import json; d=json.load(open('/tmp/worker-ready.json')); assert d['d1_configured'] and d['r2_configured'] and not d['email_configured']"
+          python -c "import json; d=json.load(open('/tmp/worker-ready.json')); assert d['d1_configured'] and d['r2_configured'] and not d['email_configured'] and d['web_crypto_ok']"
