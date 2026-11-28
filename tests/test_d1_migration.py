@@ -4,6 +4,7 @@ from pathlib import Path
 
 def test_initial_migration_creates_auth_media_and_deletion_schema():
     connection = sqlite3.connect(":memory:")
+    connection.execute("PRAGMA foreign_keys = ON")
     connection.executescript(Path("migrations/0001_initial.sql").read_text())
     tables = {
         row[0] for row in connection.execute(
