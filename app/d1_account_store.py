@@ -11,8 +11,6 @@ from .cloudflare_d1 import D1Store
 from .worker_crypto import constant_time_equal, pbkdf2_sha256, sha256_hex
 
 
-PASSWORD_ITERATIONS = 310_000
-
 def _now():
     return datetime.now(timezone.utc)
 
@@ -79,7 +77,7 @@ class D1AccountStore:
         return raw
 
     async def consume_email_token(self, raw: str) -> bool:
-        digest = hashlib.sha256(raw.encode()).hexdigest()
+        digest = await sha256_hex(raw.encode())
         current = _now().isoformat()
         # Verify and consume in one D1 batch. The conditional subquery means
         # concurrent requests cannot both redeem the same one-time token.
@@ -101,7 +99,7 @@ class D1AccountStore:
                     datetime.fromisoformat(row["blocked_until"]) > _now())
 
     async def record_login_failure(self, email: str, ip_address: str) -> None:
-        identity = _login_identity(email, ip_address)
+        identity = await _login_identity(email, ip_address)
         current = _now()
         row = await self.db.first(
             """SELECT failed_count,window_started_at,blocked_until
