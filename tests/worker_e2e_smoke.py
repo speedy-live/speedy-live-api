@@ -1,0 +1,99 @@
+"""End-to-end smoke test against the locally running Cloudflare Python Worker."""
+import json
+import subprocess
+import time
+from io import BytesIO
+
+import httpx
+from PIL import Image
+
+
+BASE = "http://127.0.0.1:8787"
+EMAIL = "worker-smoke@example.test"
+PASSWORD = "WorkerSmokePass123!"
+
+
+def login(client: httpx.Client, email: str, password: str) -> str:
+    response = client.post("/auth/login", json={"email": email, "password": password})
+    assert response.status_code == 200, response.text
+    return response.json()["access_token"]
+
+
+def queue_job_completed(media_id: str) -> bool:
+    sql = (
+        "SELECT CASE WHEN completed_at IS NULL THEN 'pending' "
+        "ELSE 'complete' END AS status "
+        f"FROM media_deletion_queue WHERE media_id='{media_id}'"
+    )
+    result = subprocess.run(
+        [
+            "npx", "wrangler", "d1", "execute", "speedy-live-local-check",
+            "--local", "--json", "--command", sql,
+        ],
+        check=False, capture_output=True, text=True, timeout=20,
+    )
+    if result.returncode != 0:
+        raise AssertionError(result.stderr or result.stdout)
+    try:
+        payload = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return '"status":"complete"' in result.stdout.replace(" ", "")
+    results = payload.get("results", [])
+    return any(row.get("status") == "complete" for row in results)
+
+
+def main():
+    with httpx.Client(base_url=BASE, timeout=20) as client:
+        customer_token = login(client, EMAIL, PASSWORD)
+        admin_token = login(client, "worker-smoke-admin@example.test", PASSWORD)
+        customer_headers = {"Authorization": f"Bearer {customer_token}"}
+        admin_headers = {"Authorization": f"Bearer {admin_token}"}
+
+        assert client.get("/auth/me", headers=customer_headers).status_code == 200
+        assert client.get("/admin/auth/me", headers=admin_headers).status_code == 200
+        assert client.get("/admin/auth/me", headers=customer_headers).status_code == 403
+        assert client.get("/auth/me", headers=admin_headers).status_code == 403
+
+        image_buffer = BytesIO()
+        Image.new("RGB", (32, 32), (50, 100, 150)).save(image_buffer, format="PNG")
+        image_bytes = image_buffer.getvalue()
+        uploaded = client.post(
+            "/media",
+            headers=customer_headers,
+            data={"consent": "true"},
+            files={"file": ("smoke.png", image_bytes, "image/png")},
+        )
+        assert uploaded.status_code == 201, uploaded.text
+        asset = uploaded.json()
+        media_id = asset["id"]
+        assert "storage_key" not in asset
+        assert asset["consent_active"] is True
+
+        listing = client.get("/media", headers=customer_headers)
+        assert listing.status_code == 200
+        assert any(item["id"] == media_id for item in listing.json()["items"])
+
+        content = client.get(f"/media/{media_id}/content", headers=customer_headers)
+        assert content.status_code == 200
+        assert content.content == image_bytes
+
+        denied = client.get(f"/media/{media_id}/content", headers=admin_headers)
+        assert denied.status_code == 403
+
+        deleted = client.delete(f"/media/{media_id}", headers=customer_headers)
+        assert deleted.status_code == 200, deleted.text
+        assert client.get(f"/media/{media_id}/content", headers=customer_headers).status_code == 404
+
+        completed = False
+        for _ in range(20):
+            if queue_job_completed(media_id):
+                completed = True
+                break
+            time.sleep(1)
+        assert completed, "R2 deletion Queue job did not reach completed state"
+
+    print("Worker end-to-end smoke test passed: login, role isolation, D1, R2 upload/read/delete, Queue cleanup.")
+
+
+if __name__ == "__main__":
+    main()
