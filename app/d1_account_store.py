@@ -132,7 +132,7 @@ class D1AccountStore:
                   OR login_attempts.blocked_until<=?""",
             (identity, now_text, window_cutoff, now_text,
              window_cutoff, now_text, window_cutoff, now_text,
-             window_cutoff, now_text, next_block, window_cutoff, now_text),
+             next_block, window_cutoff, now_text),
         )
 
     async def clear_login_failures(self, email: str, ip_address: str) -> None:
