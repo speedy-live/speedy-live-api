@@ -56,6 +56,20 @@ def queue_job_completed(media_id: str) -> bool:
     return any(row.get("status") == "complete" for row in status_rows)
 
 
+def get_with_retry(client: httpx.Client, path: str, **kwargs):
+    """Retry idempotent GETs when the local Python Worker bridge stalls."""
+    last_error = None
+    for attempt in range(3):
+        try:
+            return client.get(path, **kwargs)
+        except httpx.ReadTimeout as exc:
+            last_error = exc
+            if attempt == 2:
+                raise
+            time.sleep(1)
+    raise last_error
+
+
 def main():
     # Wrangler's local Python Worker bridge can stall when a second request
     # reuses the first keep-alive socket. Exercise each API call over a fresh
@@ -74,10 +88,10 @@ def main():
         customer_headers = {"Authorization": f"Bearer {customer_token}"}
         admin_headers = {"Authorization": f"Bearer {admin_token}"}
 
-        assert client.get("/auth/me", headers=customer_headers).status_code == 200
-        assert client.get("/admin/auth/me", headers=admin_headers).status_code == 200
-        assert client.get("/admin/auth/me", headers=customer_headers).status_code == 403
-        assert client.get("/auth/me", headers=admin_headers).status_code == 403
+        assert get_with_retry(client, "/auth/me", headers=customer_headers).status_code == 200
+        assert get_with_retry(client, "/admin/auth/me", headers=admin_headers).status_code == 200
+        assert get_with_retry(client, "/admin/auth/me", headers=customer_headers).status_code == 403
+        assert get_with_retry(client, "/auth/me", headers=admin_headers).status_code == 403
         print("E2E: customer/admin role isolation passed", flush=True)
 
         image_buffer = BytesIO()
@@ -96,16 +110,16 @@ def main():
         assert "storage_key" not in asset
         assert asset["consent_active"] is True
 
-        listing = client.get("/media", headers=customer_headers)
+        listing = get_with_retry(client, "/media", headers=customer_headers)
         assert listing.status_code == 200
         assert any(item["id"] == media_id for item in listing.json()["items"])
 
-        content = client.get(f"/media/{media_id}/content", headers=customer_headers)
+        content = get_with_retry(client, f"/media/{media_id}/content", headers=customer_headers)
         assert content.status_code == 200
         assert content.content == image_bytes
         print("E2E: private KV download and ownership check passed", flush=True)
 
-        denied = client.get(f"/media/{media_id}/content", headers=admin_headers)
+        denied = get_with_retry(client, f"/media/{media_id}/content", headers=admin_headers)
         assert denied.status_code == 403
 
         deleted = client.delete(f"/media/{media_id}", headers=customer_headers)
