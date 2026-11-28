@@ -279,21 +279,34 @@ async def resend_verification(data: dict, request: Request):
 @app.post("/auth/login")
 async def login(data: dict, request: Request):
     env = _env(request)
+    debug = str(getattr(env, "DEBUG", "")).lower() == "true"
     email = _email(str(data.get("email", "")))
     password = data.get("password")
     if not isinstance(password, str) or len(password) > 256:
         raise HTTPException(status_code=401, detail="Email or password is incorrect")
     ip = request.client.host if request.client else "unknown"
     store = D1AccountStore(env.DB)
+    if debug:
+        print("SPEEDY LIVE login: checking failed-login limit")
     if await store.login_is_blocked(email, ip):
         raise HTTPException(status_code=429, detail="Too many failed attempts. Try again in 15 minutes.")
+    if debug:
+        print("SPEEDY LIVE login: loading account")
     account = await store.get_by_email(email)
+    if debug:
+        print("SPEEDY LIVE login: account lookup completed")
     if not account or not account["is_active"] or not await store.verify_password(account, password):
+        if debug:
+            print("SPEEDY LIVE login: password check rejected")
         await store.record_login_failure(email, ip)
         raise HTTPException(status_code=401, detail="Email or password is incorrect")
+    if debug:
+        print("SPEEDY LIVE login: password check passed")
     if not account["is_verified"]:
         raise HTTPException(status_code=403, detail="Please verify your email before signing in")
     await store.clear_login_failures(email, ip)
+    if debug:
+        print("SPEEDY LIVE login: issuing access token")
     return {
         "access_token": await _issue_token(account, env), "token_type": "bearer",
         "account": {"id": account["id"], "email": account["email"],
