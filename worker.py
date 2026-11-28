@@ -1,13 +1,8 @@
-"""Cloudflare Worker entrypoint (staging scaffold; not wired for deployment yet).
+"""Cloudflare Python Worker entrypoint for the D1/R2-backed API."""
+from workers import WorkerEntrypoint, asgi
 
-The HTTP FastAPI app still uses its local SQLite/filesystem adapters. Do not
-point Wrangler at this entrypoint until the request-scoped D1/R2 auth and media
-routes, and a Workers-compatible email delivery adapter, are fully integrated.
-"""
-from workers import WorkerEntrypoint
-from workers import asgi
-
-from app.main import app
+from app.cloudflare_app import app
+from app.d1_media_repository import D1MediaRepository
 from app.media_deletion_consumer import process_deletion_message
 
 
@@ -22,3 +17,11 @@ class Default(WorkerEntrypoint):
                 self.env.DB,
                 self.env.MEDIA,
             )
+
+    async def scheduled(self, controller, env, ctx):
+        # Recover jobs persisted in D1 if an upload/delete request could not
+        # publish to the Queue, or if a previous queue delivery was exhausted.
+        repository = D1MediaRepository(env.DB)
+        pending = await repository.pending_deletions(limit=100)
+        for item in pending:
+            await env.MEDIA_DELETIONS.send({"media_id": item["media_id"]})
