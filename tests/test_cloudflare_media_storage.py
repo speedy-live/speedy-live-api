@@ -51,6 +51,7 @@ async def test_kv_storage_rejects_oversized_values_before_write():
         await storage.put("aa/large.bin", b"x" * MAX_KV_VALUE_BYTES, "image/jpeg")
 
 
-def test_kv_storage_rejects_path_traversal_keys():
+@pytest.mark.asyncio
+async def test_kv_storage_rejects_path_traversal_keys():
     with pytest.raises(ValueError, match="Invalid"):
         await KVPrivateStorage(FakeKV()).get("../private/photo.bin")
