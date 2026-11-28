@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 
+from fastapi import Depends
 from fastapi.testclient import TestClient
 
 from app import cloudflare_app
@@ -80,7 +81,7 @@ def test_cloudflare_cors_allows_only_configured_staging_origins():
 
 
 def test_worker_api_enforces_customer_and_admin_roles(monkeypatch):
-    async def fake_auth(request, credentials=None):
+    async def fake_auth(request, credentials=Depends(cloudflare_app.bearer)):
         role = "admin" if credentials and credentials.credentials == "admin-token" else "customer"
         return (
             {
