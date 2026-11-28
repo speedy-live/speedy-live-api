@@ -43,7 +43,8 @@ async def test_email_adapter_surfaces_provider_failure(monkeypatch):
     async def handler(request):
         return httpx.Response(503, text="temporarily unavailable")
 
-    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: httpx.AsyncClient(
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: real_client(
         transport=httpx.MockTransport(handler), **kwargs
     ))
     env = SimpleNamespace(
