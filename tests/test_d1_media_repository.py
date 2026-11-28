@@ -50,7 +50,11 @@ async def test_media_repository_creates_asset_and_consent_together():
         "customer-1", "ab/photo.bin", "portrait.png", "image/png",
         128, "a" * 64, "photo-processing-v1", "customer-requested animation",
     )
-    assert asset["id"] == "media-1"
+    import uuid
+    uuid.UUID(asset["id"])
+    assert asset["account_id"] == "customer-1"
+    assert asset["storage_key"] == "ab/photo.bin"
+    assert asset["consent_active"] is True
     batch = next(call for call in binding.calls if call[0] == "batch")
     assert len(batch[1]) == 2
     assert "INSERT INTO media_assets" in batch[1][0]
