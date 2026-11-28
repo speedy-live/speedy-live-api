@@ -215,5 +215,6 @@ def test_transactional_email_worker_path_uses_platform_fetch(monkeypatch):
     assert captured["endpoint"] == "https://mail.example.test/send"
     assert captured["method"] == "POST"
     assert captured["authorization"] == "Bearer worker-test-key"
+    assert captured["content_type"] == "application/json"
     assert captured["body"]["to"] == ["customer@example.test"]
     assert "worker-token" in captured["body"]["text"]
