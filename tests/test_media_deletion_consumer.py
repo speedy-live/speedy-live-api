@@ -59,9 +59,9 @@ class Message:
 
 @pytest.mark.asyncio
 async def test_queue_deletion_consumer_deletes_private_object_and_acks():
-    d1, r2, message = FakeD1(), FakeR2(), Message({"media_id": "media-1"})
-    assert await process_deletion_message(message, d1, r2) is True
-    assert r2.deleted == ["aa/photo.bin"]
+    d1, kv, message = FakeD1(), FakeKV(), Message({"media_id": "media-1"})
+    assert await process_deletion_message(message, d1, kv) is True
+    assert kv.deleted == ["aa/photo.bin"]
     assert message.acked is True
     assert message.retry_delay is None
     assert any("completed_at=?" in call[1] for call in d1.calls if call[0] == "run")
@@ -90,7 +90,7 @@ async def test_deletion_consumer_converts_workers_javascript_message_body():
         def to_py(self):
             return {"media_id": "media-1"}
 
-    d1, r2 = FakeD1(), FakeR2()
+    d1, kv = FakeD1(), FakeR2()
     message = Message(JavaScriptMessageBody())
 
     assert await process_deletion_message(message, d1, r2) is True
