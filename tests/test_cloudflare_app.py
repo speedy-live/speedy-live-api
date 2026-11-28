@@ -157,3 +157,48 @@ def test_transactional_email_local_fallback_posts_verification_message(monkeypat
     assert "one-time-token" in captured["json"]["text"]
     assert captured["headers"]["Authorization"] == "Bearer test-key"
     assert captured["timeout"] == 12.0
+
+
+def test_transactional_email_worker_path_uses_platform_fetch(monkeypatch):
+    import asyncio
+    import json
+    import sys
+    from types import ModuleType, SimpleNamespace
+    from app import cloudflare_email
+
+    captured = {}
+
+    class FakeObject:
+        @staticmethod
+        def new():
+            return SimpleNamespace()
+
+    async def fake_fetch(endpoint, options):
+        captured["endpoint"] = endpoint
+        captured["method"] = options.method
+        captured["authorization"] = options.headers.Authorization
+        captured["content_type"] = options.headers.Content_Type if hasattr(options.headers, "Content_Type") else options.headers.__dict__.get("Content-Type")
+        captured["body"] = json.loads(options.body)
+        return SimpleNamespace(ok=True, status=202)
+
+    js_module = ModuleType("js")
+    js_module.Object = FakeObject
+    js_module.fetch = fake_fetch
+    monkeypatch.setitem(sys.modules, "js", js_module)
+
+    env = SimpleNamespace(
+        EMAIL_API_URL="https://mail.example.test/send",
+        EMAIL_API_KEY="worker-test-key",
+        EMAIL_FROM="SPEEDY LIVE <noreply@example.test>",
+    )
+    asyncio.run(
+        cloudflare_email.send_verification_email(
+            env, "customer@example.test", "worker-token"
+        )
+    )
+
+    assert captured["endpoint"] == "https://mail.example.test/send"
+    assert captured["method"] == "POST"
+    assert captured["authorization"] == "Bearer worker-test-key"
+    assert captured["body"]["to"] == ["customer@example.test"]
+    assert "worker-token" in captured["body"]["text"]
