@@ -16,7 +16,7 @@ from fastapi.responses import Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .cloudflare_d1 import D1Store
-from .cloudflare_media_storage import R2PrivateStorage
+from .cloudflare_media_storage import KVPrivateStorage
 from .d1_account_store import D1AccountStore
 from .d1_media_repository import D1MediaRepository
 from .cloudflare_email import send_verification_email
@@ -41,7 +41,7 @@ def _env(request: Request):
 
 
 def _media_binding(env):
-    bucket = getattr(env, "MEDIA", None)
+    bucket = getattr(env, "MEDIA_KV", None)
     if bucket is None:
         raise HTTPException(status_code=503, detail="Private media storage is unavailable")
     return bucket
@@ -204,7 +204,7 @@ async def ready(request: Request):
         "web_crypto_checks": crypto_checks,
         "d1_configured": bool(env and getattr(env, "DB", None)),
         "d1_query_ok": d1_query_ok,
-        "r2_configured": bool(env and getattr(env, "MEDIA", None)),
+        "kv_media_configured": bool(env and getattr(env, "MEDIA_KV", None)),
         "email_configured": bool(env and getattr(env, "EMAIL_API_URL", None)
                                  and getattr(env, "EMAIL_API_KEY", None)
                                  and getattr(env, "EMAIL_FROM", None)),
@@ -359,7 +359,7 @@ async def upload_photo(
         raise HTTPException(status_code=415, detail=str(exc)) from exc
 
     env = _env(request)
-    storage = R2PrivateStorage(_media_binding(env))
+    storage = KVPrivateStorage(_media_binding(env))
     repository = D1MediaRepository(env.DB)
     key = f"{uuid.uuid4().hex[:2]}/{uuid.uuid4().hex}.bin"
     await storage.put(key, data, mime_type)
@@ -401,7 +401,7 @@ async def get_photo_content(media_id: str, request: Request, account=Depends(cus
     if not asset or asset["deleted_at"] or not asset["consent_active"]:
         raise HTTPException(status_code=404, detail="Photo not found")
     try:
-        data = await R2PrivateStorage(_media_binding(env)).get(asset["storage_key"])
+        data = await KVPrivateStorage(_media_binding(env)).get(asset["storage_key"])
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Photo content not found") from exc
     return Response(
