@@ -4,8 +4,11 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "speedy-live-api-staging",
   "main": "worker.py",
-  "compatibility_date": "2026-11-27",
+  "compatibility_date": "2026-11-28",
   "compatibility_flags": ["python_workers"],
+  "vars": {
+    "ALLOWED_ORIGINS": "https://speedy-live-website-staging.pages.dev,https://speedy-live-admin-staging.pages.dev"
+  },
   "d1_databases": [
     {
       "binding": "DB",
