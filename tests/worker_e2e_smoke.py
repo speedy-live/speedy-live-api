@@ -92,7 +92,7 @@ def main():
         assert uploaded.status_code == 201, uploaded.text
         asset = uploaded.json()
         media_id = asset["id"]
-        print("E2E: D1 metadata and R2 upload passed", flush=True)
+        print("E2E: D1 metadata and KV upload passed", flush=True)
         assert "storage_key" not in asset
         assert asset["consent_active"] is True
 
@@ -103,7 +103,7 @@ def main():
         content = client.get(f"/media/{media_id}/content", headers=customer_headers)
         assert content.status_code == 200
         assert content.content == image_bytes
-        print("E2E: private R2 download and ownership check passed", flush=True)
+        print("E2E: private KV download and ownership check passed", flush=True)
 
         denied = client.get(f"/media/{media_id}/content", headers=admin_headers)
         assert denied.status_code == 403
@@ -120,11 +120,11 @@ def main():
                 completed = True
                 break
             time.sleep(1)
-        assert completed, "R2 deletion Queue job did not reach completed state"
-        print("E2E: R2 deletion Queue cleanup passed", flush=True)
+        assert completed, "KV deletion Queue job did not reach completed state"
+        print("E2E: KV deletion Queue cleanup passed", flush=True)
         assert client.get(f"/media/{media_id}/content", headers=customer_headers).status_code == 404
 
-    print("Worker end-to-end smoke test passed: login, role isolation, D1, R2 upload/read/delete, Queue cleanup.")
+    print("Worker end-to-end smoke test passed: login, role isolation, D1, KV upload/read/delete, Queue cleanup.")
 
 
 if __name__ == "__main__":
