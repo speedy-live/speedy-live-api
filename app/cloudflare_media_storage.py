@@ -28,7 +28,14 @@ class R2PrivateStorage:
         obj = await self._bucket.get(key)
         if obj is None or not hasattr(obj, "arrayBuffer"):
             raise FileNotFoundError("Private media object not found")
-        return bytes(await obj.arrayBuffer())
+        buffer = await obj.arrayBuffer()
+        if isinstance(buffer, (bytes, bytearray, memoryview)):
+            return bytes(buffer)
+        try:
+            from js import Uint8Array
+            return bytes(Uint8Array.new(buffer).to_py())
+        except Exception:
+            return bytes(buffer)
 
     async def delete(self, key: str) -> None:
         if not key or key.startswith("/") or ".." in key.split("/"):
