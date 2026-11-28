@@ -63,7 +63,7 @@ jobs:
                   "(id,email,password_hash,password_salt,role,is_verified,is_active,created_at) "
                   f"VALUES({escaped[0]},{escaped[1]},{escaped[2]},{escaped[3]},{escaped[4]},1,1,{escaped[5]});"
               )
-          Path("/tmp/worker-smoke-seed.sql").write_text("\\n".join(statements))
+          Path("/tmp/worker-smoke-seed.sql").write_text("\n".join(statements))
           PY
           npx wrangler d1 execute speedy-live-local-check --local --file=/tmp/worker-smoke-seed.sql
       - name: Start local Cloudflare Worker and smoke-test bindings
