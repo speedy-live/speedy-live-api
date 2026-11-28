@@ -78,3 +78,14 @@ async def test_d1_account_revocation_and_login_throttle_use_bound_parameters():
     await store.revoke_token("token-id", 1900000000)
     assert await store.token_is_revoked("token-id") is False
     assert all("?" in call[1] for call in binding.calls if call[0] in ("run", "first"))
+
+
+@pytest.mark.asyncio
+async def test_verification_resend_limit_is_enforced_by_one_atomic_upsert():
+    binding = FakeD1()
+    store = D1AccountStore(binding)
+    assert await store.allow_verification_resend("customer-1") is True
+    sql = binding.calls[-1][1]
+    assert "ON CONFLICT(account_id) DO UPDATE" in sql
+    assert "sent_count<3" in sql
+    assert "last_sent_at<=?" in sql
