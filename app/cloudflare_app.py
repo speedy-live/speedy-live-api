@@ -392,7 +392,7 @@ async def delete_photo(media_id: str, request: Request, account=Depends(customer
         raise HTTPException(status_code=404, detail="Photo not found")
     # D1 queue record is durable even if the producer is temporarily unavailable.
     try:
-        await env.MEDIA_DELETIONS.send(json.dumps({"media_id": media_id}))
+        await env.MEDIA_DELETIONS.send(json.dumps({"media_id": media_id}), contentType="text")
     except Exception as exc:
         # The durable D1 record remains available to the scheduled recovery
         # handler. Log only the exception type when local DEBUG is enabled.
