@@ -6,8 +6,16 @@ from .cloudflare_media_storage import R2PrivateStorage
 async def process_deletion_message(message, d1_binding, r2_binding) -> bool:
     """Return True only after deletion is confirmed or already completed."""
     body = message.body
-    # Queue payloads are sent as JSON text to avoid implicit Python-to-JS
-    # object conversion differences between local Wrangler and Workers.
+    # Convert JavaScript proxies before checking their Python type. A JS string
+    # proxy becomes a Python str only after to_py(), and must then be JSON-decoded.
+    converter = getattr(body, "to_py", None)
+    if callable(converter):
+        body = converter()
+
+    # Queue payloads are published as plain JSON text to avoid implicit
+    # Python-to-JS object conversion differences between runtimes.
+    if isinstance(body, bytes):
+        body = body.decode("utf-8", errors="replace")
     if isinstance(body, str):
         try:
             import json
@@ -15,11 +23,6 @@ async def process_deletion_message(message, d1_binding, r2_binding) -> bool:
         except (TypeError, ValueError):
             body = None
 
-    # Accept JavaScript proxies too, for compatibility with messages already
-    # published by earlier staging builds.
-    converter = getattr(body, "to_py", None)
-    if callable(converter):
-        body = converter()
     if isinstance(body, dict):
         media_id = body.get("media_id")
     else:
