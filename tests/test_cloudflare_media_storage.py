@@ -53,4 +53,4 @@ async def test_kv_storage_rejects_oversized_values_before_write():
 
 def test_kv_storage_rejects_path_traversal_keys():
     with pytest.raises(ValueError, match="Invalid"):
-        KVPrivateStorage(FakeKV())
+        await KVPrivateStorage(FakeKV()).get("../private/photo.bin")
