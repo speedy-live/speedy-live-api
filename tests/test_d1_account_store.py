@@ -48,6 +48,9 @@ async def test_d1_account_create_stores_password_hash_not_plaintext():
     assert params[1] == "test@example.com"
     assert params[2] != "a-long-password"
     assert len(params[3]) == 64
+    stored = {"password_hash": params[2], "password_salt": params[3]}
+    assert await store.verify_password(stored, "a-long-password") is True
+    assert await store.verify_password(stored, "incorrect-password") is False
 
 
 @pytest.mark.asyncio
