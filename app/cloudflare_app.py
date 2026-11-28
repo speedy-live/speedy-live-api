@@ -21,6 +21,7 @@ from .cloudflare_d1 import D1Store
 from .cloudflare_media_storage import R2PrivateStorage
 from .d1_account_store import D1AccountStore
 from .d1_media_repository import D1MediaRepository
+from .cloudflare_email import send_verification_email
 from .media_validation import validate_image
 from .config import MAX_UPLOAD_BYTES
 
@@ -177,14 +178,19 @@ async def register(data: dict, request: Request):
     password = data.get("password")
     if not isinstance(password, str) or not 12 <= len(password) <= 256:
         raise HTTPException(status_code=422, detail="Password must be 12–256 characters")
-    # Do not create accounts until a real email sender is configured; otherwise
-    # customers would be stranded with unverified accounts.
-    if not getattr(env, "EMAIL_API_URL", None) or not getattr(env, "EMAIL_API_KEY", None):
+    if not all(getattr(env, name, None) for name in ("EMAIL_API_URL", "EMAIL_API_KEY", "EMAIL_FROM")):
         raise HTTPException(status_code=503, detail="Email verification delivery is not configured yet")
-    # Do not create an account until the email sender is fully integrated.
-    # This avoids leaving customers with unverified accounts and no way to
-    # receive or resend their one-time verification token.
-    raise HTTPException(status_code=503, detail="Email verification delivery is not enabled yet")
+    store = D1AccountStore(env.DB)
+    if await store.get_by_email(email):
+        return {"message": "If registration can proceed, a verification email will be sent."}
+    account = await store.create(email, password, role="customer")
+    token = await store.issue_email_token(account["id"])
+    try:
+        await send_verification_email(env, email, token)
+    except Exception as exc:
+        await store.delete_unverified_account(account["id"])
+        raise HTTPException(status_code=503, detail="Email verification delivery failed; please try again.") from exc
+    return {"message": "Check your email for your one-time verification code."}
 
 
 @app.post("/auth/verify-email")
@@ -195,6 +201,35 @@ async def verify_email(data: dict, request: Request):
     if not await D1AccountStore(_env(request).DB).consume_email_token(token):
         raise HTTPException(status_code=400, detail="Verification code is invalid or expired")
     return {"message": "Email verified. You can now sign in."}
+
+
+@app.post("/auth/resend-verification")
+async def resend_verification(data: dict, request: Request):
+    env = _env(request)
+    email = _email(str(data.get("email", "")))
+    password = data.get("password")
+    if not isinstance(password, str) or len(password) > 256:
+        return {"message": "If the account needs verification, a new email will be sent."}
+    ip = request.client.host if request.client else "unknown"
+    store = D1AccountStore(env.DB)
+    generic = {"message": "If the account needs verification, a new email will be sent."}
+    if await store.login_is_blocked(email, ip):
+        return generic
+    account = await store.get_by_email(email)
+    if not account or not account["is_active"] or not await store.verify_password(account, password):
+        await store.record_login_failure(email, ip)
+        return generic
+    await store.clear_login_failures(email, ip)
+    if account["role"] != "customer" or account["is_verified"]:
+        return generic
+    if not await store.allow_verification_resend(account["id"]):
+        return generic
+    token = await store.issue_email_token(account["id"])
+    try:
+        await send_verification_email(env, email, token)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Email delivery is temporarily unavailable") from exc
+    return generic
 
 
 @app.post("/auth/login")
