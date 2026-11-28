@@ -1,5 +1,5 @@
 # Example only. Copy to wrangler.jsonc after the staging resources are created.
-# Worker-only app uses D1/R2; validate all live bindings and email delivery before staging deploy.
+# Worker-only app uses D1/KV/Queue. KV is a capped staging fallback, not production object storage.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "speedy-live-api-staging",
@@ -13,7 +13,7 @@
     {
       "binding": "DB",
       "database_name": "speedy-live-staging-db",
-      "database_id": "REPLACE_WITH_STAGING_D1_DATABASE_ID",
+      "database_id": "4313242c-c297-494a-a809-d727ad40b25a",
       "migrations_dir": "migrations"
     }
   ],
