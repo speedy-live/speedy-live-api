@@ -82,3 +82,31 @@ async def test_queue_deletion_consumer_acks_invalid_message_without_storage_acce
     assert await process_deletion_message(message, FakeD1(), FakeR2()) is False
     assert message.acked is True
     assert message.retry_delay is None
+
+
+@pytest.mark.asyncio
+async def test_deletion_consumer_converts_workers_javascript_message_body(monkeypatch):
+    repository = FakeRepository({})
+    monkeypatch.setattr(
+        media_deletion_consumer, "D1MediaRepository", lambda binding: repository
+    )
+    monkeypatch.setattr(
+        media_deletion_consumer, "R2PrivateStorage", FakeStorage
+    )
+
+    class JavaScriptMessageBody:
+        def to_py(self):
+            return {"media_id": "media-from-js-proxy"}
+
+    message = FakeMessage(None)
+    message.body = JavaScriptMessageBody()
+    bucket = {}
+
+    result = await media_deletion_consumer.process_deletion_message(
+        message, {}, bucket
+    )
+
+    assert result is True
+    assert bucket["deleted_key"] == "ab/private-photo.bin"
+    assert repository.deleted is True
+    assert message.acked is True
