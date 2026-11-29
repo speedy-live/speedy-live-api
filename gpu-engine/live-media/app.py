@@ -214,8 +214,13 @@ async def signal(websocket: WebSocket, room_id: str):
                 await target.send_json({"type": kind, "from": account_id, "payload": payload})
             if kind == "hangup":
                 break
-    except (WebSocketDisconnect, ValueError, KeyError, json.JSONDecodeError):
+    except WebSocketDisconnect:
         pass
+    except (ValueError, KeyError, json.JSONDecodeError):
+        try:
+            await websocket.close(code=1008)
+        except RuntimeError:
+            pass
     finally:
         for participant, socket in list(room.sockets.items()):
             if socket is websocket:
