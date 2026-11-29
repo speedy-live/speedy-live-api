@@ -16,7 +16,7 @@ from fastapi.responses import Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .cloudflare_d1 import D1Store
-from .cloudflare_media_storage import KVPrivateStorage
+from .private_media_storage import private_storage
 from .d1_account_store import D1AccountStore
 from .d1_media_repository import D1MediaRepository
 from .d1_processing_job_repository import D1ProcessingJobRepository
@@ -534,7 +534,7 @@ async def get_processing_result(job_id: str, request: Request, account=Depends(c
             raise HTTPException(status_code=404, detail="Processing job not found")
         raise HTTPException(status_code=409, detail="The processing result is not ready")
     try:
-        data = await KVPrivateStorage(_media_binding(env)).get(result["result_storage_key"])
+        data = await private_storage(env).get(result["result_storage_key"])
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Processing result is no longer available") from exc
     return Response(
@@ -567,7 +567,7 @@ async def upload_photo(
         raise HTTPException(status_code=415, detail=str(exc)) from exc
 
     env = _env(request)
-    storage = KVPrivateStorage(_media_binding(env))
+    storage = private_storage(env)
     repository = D1MediaRepository(env.DB)
     key = f"{uuid.uuid4().hex[:2]}/{uuid.uuid4().hex}.bin"
     await storage.put(key, data, mime_type)
