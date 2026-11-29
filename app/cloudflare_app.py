@@ -431,7 +431,8 @@ def _public_asset(asset: dict) -> dict:
 async def submit_processing_job(data: dict, request: Request, account=Depends(customer_account)):
     """Queue a job only after a real, qualified inference runtime is available."""
     capability = await swap_engine.capability()
-    if not capability.available or not capability.qualified:
+    if (not capability.available or not capability.qualified
+            or mode not in capability.supported_modes):
         raise HTTPException(
             status_code=503,
             detail="AI processing is not available yet. Your photo has not been submitted or queued.",
