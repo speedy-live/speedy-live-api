@@ -57,7 +57,7 @@ def _env(request: Request):
 
 
 def _media_binding(env):
-    bucket = getattr(env, "MEDIA_KV", None)
+    bucket = getattr(env, "R2_MEDIA", None) or getattr(env, "MEDIA_KV", None)
     if bucket is None:
         raise HTTPException(status_code=503, detail="Private media storage is unavailable")
     return bucket
@@ -398,7 +398,7 @@ async def admin_engine_status(request: Request, account=Depends(admin_account)):
         d1_ok = bool(probe and int(probe.get("ready", 0)) == 1)
     except Exception:
         d1_ok = False
-    media_configured = bool(getattr(env, "MEDIA_KV", None))
+    media_configured = bool(getattr(env, "R2_MEDIA", None) or getattr(env, "MEDIA_KV", None))
     queue_configured = bool(getattr(env, "MEDIA_DELETIONS", None))
     capability = await get_engine_capability(env)
     return {
@@ -406,7 +406,7 @@ async def admin_engine_status(request: Request, account=Depends(admin_account)):
         "environment": "staging",
         "api": "online",
         "database": "online" if d1_ok else "unavailable",
-        "private_media_binding": "configured" if media_configured else "unavailable",
+        "private_media_binding": "R2" if getattr(env, "R2_MEDIA", None) else ("KV staging fallback" if media_configured else "unavailable"),
         "deletion_queue_binding": "configured" if queue_configured else "unavailable",
         "processing_queue_binding": (
             "configured" if getattr(env, "MEDIA_PROCESSING", None) else "unavailable"
