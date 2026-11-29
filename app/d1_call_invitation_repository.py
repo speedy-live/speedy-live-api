@@ -80,15 +80,14 @@ class D1CallInvitationRepository:
         ])
         if not results or results[0]["changes"] != 1 or results[1]["changes"] != 1:
             raise ValueError("Pending call invitation not found or already answered.")
-        return {
-            "id": room_id,
-            "invitation_id": invitation_id,
-            "caller_account_id": None,
-            "callee_account_id": account_id,
-            "status": "active",
-            "created_at": created_at,
-            "expires_at": expires_at,
-        }
+        room = await self.db.first(
+            """SELECT id,invitation_id,caller_account_id,callee_account_id,status,created_at,expires_at
+               FROM call_rooms WHERE id=? AND callee_account_id=?""",
+            (room_id, account_id),
+        )
+        if not room:
+            raise RuntimeError("Accepted call room could not be loaded.")
+        return room
 
     async def list_for_account(self, account_id: str, limit: int = 50) -> list[dict]:
         now = _iso(_now())
