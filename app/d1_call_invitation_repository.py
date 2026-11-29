@@ -29,6 +29,11 @@ class D1CallInvitationRepository:
         created_at = _iso(now)
         expires_at = _iso(now + timedelta(seconds=INVITATION_TTL_SECONDS))
         invitation_id = str(uuid.uuid4())
+        # Release the unique pending-pair slot for invitations that have timed out.
+        await self.db.run(
+            "UPDATE call_invitations SET status='expired' WHERE status='pending' AND expires_at<=?",
+            (created_at,),
+        )
         result = await self.db.run(
             """INSERT INTO call_invitations
                (id,caller_account_id,callee_account_id,status,created_at,expires_at)
