@@ -299,6 +299,15 @@ class Default(WorkerEntrypoint):
                     print(f"SPEEDY LIVE ignored unknown queue: {queue_name}")
 
     async def scheduled(self, controller, env, ctx):
+        now = datetime.now(timezone.utc).isoformat()
+        await D1Store(env.DB).run(
+            "UPDATE call_invitations SET status='expired' WHERE status='pending' AND expires_at<=?",
+            (now,),
+        )
+        await D1Store(env.DB).run(
+            "UPDATE call_rooms SET status='expired' WHERE status='active' AND expires_at<=?",
+            (now,),
+        )
         repository = D1MediaRepository(env.DB)
         pending = await repository.pending_deletions(limit=100)
         debug = str(getattr(env, "DEBUG", "")).lower() == "true"
