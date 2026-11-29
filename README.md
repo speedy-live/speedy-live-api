@@ -1,6 +1,6 @@
 # SPEEDY LIVE — Backend API
 
-This repository contains the SPEEDY LIVE backend API. **Cloudflare Workers is the API deployment platform.** The existing GitHub-to-Cloudflare production connection watches the `main` branch: commits merged or pushed to `main` trigger the existing automatic deployment. Development branches such as `owned-live-signaling` run their own GitHub checks and do not change production until their changes are merged into `main`.
+This repository contains the SPEEDY LIVE backend API. **Cloudflare Workers is the API deployment platform.** The existing GitHub-to-Cloudflare production connection watches the `main` branch: commits merged or pushed to `main` trigger the existing automatic deployment. Development branches such as `owned-live-signaling` run their own GitHub checks and do not change production until their changes are merged into `main`. The repository deploy script runs `wrangler d1 migrations apply DB --remote` before `uv run pywrangler deploy`, so schema changes are applied before the Worker starts using them. The Cloudflare Workers Build deploy command must use `npm run deploy` for this ordering.
 
 The Worker uses Cloudflare D1 and the configured storage/queue bindings. The local FastAPI/SQLite path is used for development and tests. No third-party AI transformation provider is part of the target architecture.
 
