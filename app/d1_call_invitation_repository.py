@@ -60,6 +60,36 @@ class D1CallInvitationRepository:
             "expires_at": expires_at,
         }
 
+    async def accept(self, account_id: str, invitation_id: str) -> dict:
+        """Atomically accept an invitation and create its durable room record."""
+        now = _now()
+        created_at = _iso(now)
+        expires_at = _iso(now + timedelta(minutes=15))
+        room_id = uuid.uuid4().hex
+        results = await self.db.batch([
+            ("""UPDATE call_invitations
+                SET status='accepted',responded_at=?
+                WHERE id=? AND callee_account_id=? AND status='pending' AND expires_at>?""",
+             (created_at, invitation_id, account_id, created_at)),
+            ("""INSERT INTO call_rooms
+                (id,invitation_id,caller_account_id,callee_account_id,status,created_at,expires_at)
+                SELECT ?,id,caller_account_id,callee_account_id,'active',?,?
+                FROM call_invitations
+                WHERE id=? AND callee_account_id=? AND status='accepted' AND responded_at=?""",
+             (room_id, created_at, expires_at, invitation_id, account_id, created_at)),
+        ])
+        if not results or results[0]["changes"] != 1 or results[1]["changes"] != 1:
+            raise ValueError("Pending call invitation not found or already answered.")
+        return {
+            "id": room_id,
+            "invitation_id": invitation_id,
+            "caller_account_id": None,
+            "callee_account_id": account_id,
+            "status": "active",
+            "created_at": created_at,
+            "expires_at": expires_at,
+        }
+
     async def list_for_account(self, account_id: str, limit: int = 50) -> list[dict]:
         now = _iso(_now())
         await self.db.run(
@@ -69,16 +99,19 @@ class D1CallInvitationRepository:
             (now, account_id, account_id),
         )
         return await self.db.all(
-            """SELECT id,caller_account_id,callee_account_id,status,created_at,expires_at,responded_at
-               FROM call_invitations
-               WHERE caller_account_id=? OR callee_account_id=?
-               ORDER BY created_at DESC LIMIT ?""",
+            """SELECT i.id,i.caller_account_id,i.callee_account_id,i.status,
+                      i.created_at,i.expires_at,i.responded_at,r.id AS room_id,
+                      r.expires_at AS room_expires_at
+               FROM call_invitations i
+               LEFT JOIN call_rooms r ON r.invitation_id=i.id
+               WHERE i.caller_account_id=? OR i.callee_account_id=?
+               ORDER BY i.created_at DESC LIMIT ?""",
             (account_id, account_id, max(1, min(int(limit), 100))),
         )
 
     async def respond(self, account_id: str, invitation_id: str, response: str) -> bool:
-        if response not in VALID_RESPONSES:
-            raise ValueError("Unsupported invitation response.")
+        if response not in {"rejected"}:
+            raise ValueError("Use accept() to accept and create the call room.")
         now = _iso(_now())
         result = await self.db.run(
             """UPDATE call_invitations
