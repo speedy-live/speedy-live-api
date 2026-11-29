@@ -70,6 +70,7 @@ class FakeStorage:
     def __init__(self):
         self.values = {}
         self.alarm_deleted = False
+        self.alarm_timestamp = None
 
     async def get(self, key):
         return self.values.get(key)
@@ -79,6 +80,9 @@ class FakeStorage:
 
     async def delete(self, key):
         self.values.pop(key, None)
+
+    async def setAlarm(self, timestamp):
+        self.alarm_timestamp = timestamp
 
     async def deleteAlarm(self):
         self.alarm_deleted = True
@@ -143,7 +147,7 @@ def test_durable_object_authenticates_both_participants_and_relays_offer(monkeyp
     ))
     assert caller.attachment["authenticated"] is True
     assert callee.attachment["authenticated"] is True
-    assert ctx.storage.alarm_deleted is True
+    assert ctx.storage.alarm_timestamp is not None
 
     offer = {"type": "offer", "to": "callee", "payload": {"sdp": "offer-sdp"}}
     asyncio.run(durable.webSocketMessage(caller, __import__("json").dumps(offer)))
