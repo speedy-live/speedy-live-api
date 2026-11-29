@@ -22,7 +22,7 @@ jobs:
           python-version: "3.13"
       - run: pip install -r requirements-dev.txt
       - run: python -m compileall -q app worker.py
-      - run: python -m pytest -q
+      - run: python -m pytest -q tests
       - name: Test private GPU inference input validation
         run: |
           pip install -r gpu-engine/requirements.txt
