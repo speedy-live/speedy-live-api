@@ -119,7 +119,21 @@ class FakeContext:
 def test_durable_object_authenticates_both_participants_and_relays_offer(monkeypatch):
     worker = load_worker_module(monkeypatch)
     from datetime import datetime, timedelta, timezone
-    env = SimpleNamespace(JWT_SECRET="test-call-signing-secret-that-is-long-enough")
+
+    class FakeCallDB:
+        def __init__(self):
+            self.calls = []
+
+        async def run(self, sql, params=()):
+            self.calls.append((sql, params))
+            return {"changes": 1}
+
+    fake_db = FakeCallDB()
+    monkeypatch.setattr(worker, "D1Store", lambda binding: fake_db)
+    env = SimpleNamespace(
+        JWT_SECRET="test-call-signing-secret-that-is-long-enough",
+        DB=object(),
+    )
     ctx = FakeContext()
     room_id = "c" * 32
     expires = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
@@ -148,6 +162,9 @@ def test_durable_object_authenticates_both_participants_and_relays_offer(monkeyp
     assert caller.attachment["authenticated"] is True
     assert callee.attachment["authenticated"] is True
     assert ctx.storage.alarm_timestamp is not None
+    assert len(fake_db.calls) == 1
+    assert "SET started_at=COALESCE(started_at,?)" in fake_db.calls[0][0]
+    assert fake_db.calls[0][1][1] == room_id
 
     offer = {"type": "offer", "to": "callee", "payload": {"sdp": "offer-sdp"}}
     asyncio.run(durable.webSocketMessage(caller, __import__("json").dumps(offer)))
