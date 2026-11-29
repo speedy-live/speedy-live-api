@@ -188,10 +188,12 @@ class CallRoomDurableObject(DurableObject):
                 for pending_message in pending_messages:
                     websocket.send(json.dumps(pending_message))
             sockets = self.ctx.get_websockets()
-            if sockets and all(
-                (socket.deserializeAttachment() or {}).get("authenticated") is True
+            authenticated_accounts = {
+                (socket.deserializeAttachment() or {}).get("account_id")
                 for socket in sockets
-            ):
+                if (socket.deserializeAttachment() or {}).get("authenticated") is True
+            }
+            if len(sockets) == 2 and authenticated_accounts == participants:
                 room_expiry_ms = int(room_expiry * 1000)
                 await self.ctx.storage.setAlarm(room_expiry_ms)
                 # Record the actual media-session start only after both distinct
