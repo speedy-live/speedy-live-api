@@ -60,6 +60,7 @@ def test_call_history_and_recording_consent_migrations_enforce_participants():
     for account_id, email in [
         ("caller-1", "caller@example.test"),
         ("callee-2", "callee@example.test"),
+        ("outsider-3", "outsider@example.test"),
     ]:
         connection.execute(
             """INSERT INTO accounts
@@ -99,9 +100,9 @@ def test_call_history_and_recording_consent_migrations_enforce_participants():
         "SELECT ended_at FROM call_rooms WHERE id='room-1'"
     ).fetchone()[0] == "2026-11-29T10:05:00+00:00"
 
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(sqlite3.IntegrityError, match="recording consent must belong to a call participant"):
         connection.execute(
             """INSERT INTO call_recording_consents(room_id,account_id,consented,updated_at)
-               VALUES('room-1','unrelated-account',1,'2026-11-29T10:01:00+00:00')"""
+               VALUES('room-1','outsider-3',1,'2026-11-29T10:01:00+00:00')"""
         )
     connection.close()
