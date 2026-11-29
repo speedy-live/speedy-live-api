@@ -54,6 +54,15 @@ class D1ProcessingJobRepository:
             (account_id, max(1, min(limit, 100))),
         )
 
+    async def get_result(self, account_id: str, job_id: str):
+        return await self.db.first(
+            """SELECT result_storage_key,result_mime_type,result_byte_size
+               FROM processing_jobs
+               WHERE id=? AND account_id=? AND status='completed'
+                 AND result_storage_key IS NOT NULL""",
+            (job_id, account_id),
+        )
+
     async def cancel(self, account_id: str, job_id: str) -> bool:
         now = _now()
         result = await self.db.run(
