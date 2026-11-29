@@ -1,6 +1,6 @@
-# SPEEDY LIVE Live Media Signaling
+# SPEEDY LIVE Standalone Signaling Prototype
 
-This is a separate service in the SPEEDY LIVE API repository. It is designed to run as a dedicated signaling service, while the customer-facing API remains the authenticated control plane. It is not deployed as a Cloudflare Worker.
+This folder contains an isolated FastAPI prototype used for signaling security experiments and regression tests. It is not the production deployment target. The Cloudflare deployment path is the hibernatable `CallRoomDurableObject` class in the API Worker entrypoint `worker.py`, routed through the `CALL_ROOMS` Durable Object binding. Accepted-call rooms and participant ownership are stored in D1.
 
 ## Implemented prototype scope
 - Internal room creation protected by a high-entropy service-to-service bearer secret.
