@@ -23,6 +23,10 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: python -m compileall -q app worker.py
       - run: python -m pytest -q
+      - name: Test private GPU inference input validation
+        run: |
+          pip install -r gpu-engine/requirements.txt
+          PYTHONPATH=gpu-engine python -m pytest -q gpu-engine/tests
 
   worker-package:
     runs-on: ubuntu-latest
