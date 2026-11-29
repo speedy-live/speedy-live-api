@@ -231,6 +231,7 @@ async def ready(request: Request):
             d1_query_ok = bool(probe and int(probe.get("ready", 0)) == 1)
         except Exception:
             d1_query_ok = False
+    engine_capability = await get_engine_capability(env) if env else await swap_engine.capability()
     return {
         "status": "not_ready_for_customer_workloads",
         "runtime": "cloudflare-python-worker",
@@ -243,9 +244,10 @@ async def ready(request: Request):
                                  and getattr(env, "EMAIL_API_KEY", None)
                                  and getattr(env, "EMAIL_FROM", None)),
         "animation_engine": {
-            "available": (await swap_engine.capability()).available,
-            "qualified": (await swap_engine.capability()).qualified,
-            "status": (await swap_engine.capability()).status,
+            "available": engine_capability.available,
+            "qualified": engine_capability.qualified,
+            "status": engine_capability.status,
+            "supported_modes": list(engine_capability.supported_modes),
         },
         "live_calling": "not_implemented",
         "recording": "not_implemented",
