@@ -1,9 +1,11 @@
 """Cloudflare Python Worker entrypoint for the D1/KV-backed API."""
 import json
+from datetime import datetime, timedelta, timezone
 from workers import WorkerEntrypoint, asgi
 
 from app.cloudflare_app import app
 from app.d1_media_repository import D1MediaRepository
+from app.d1_processing_job_repository import D1ProcessingJobRepository
 from app.media_deletion_consumer import process_deletion_message
 from app.processing_consumer import process_processing_message
 
@@ -55,3 +57,26 @@ class Default(WorkerEntrypoint):
                 json.dumps({"media_id": item["media_id"]}),
                 contentType="text",
             )
+
+        processing_queue = getattr(env, "MEDIA_PROCESSING", None)
+        if processing_queue is not None:
+            processing_jobs = D1ProcessingJobRepository(env.DB)
+            stale_before = (
+                datetime.now(timezone.utc) - timedelta(minutes=15)
+            ).isoformat()
+            recovered = await processing_jobs.recover_stale_processing(stale_before)
+            queued = await processing_jobs.list_queued_for_dispatch(limit=100)
+            if debug:
+                print(
+                    f"SPEEDY LIVE processing recovery reset {recovered} stale job(s); "
+                    f"found {len(queued)} queued job(s)"
+                )
+            for item in queued:
+                await processing_queue.send(
+                    json.dumps({
+                        "type": "processing_job",
+                        "job_id": item["id"],
+                        "schema_version": 1,
+                    }),
+                    contentType="text",
+                )
