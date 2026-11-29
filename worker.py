@@ -31,7 +31,7 @@ class Default(WorkerEntrypoint):
                 completed = await process_deletion_message(
                     message,
                     self.env.DB,
-                    self.env.MEDIA_KV,
+                    self.env,
                 )
                 if debug:
                     print(
