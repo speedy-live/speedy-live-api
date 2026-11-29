@@ -1,10 +1,11 @@
 """SPEEDY LIVE owned signaling service prototype.
 
-No media is transported here. This service exchanges WebRTC signaling messages.
-Room and one-time ticket state is process-local; see README for limitations.
+This service exchanges WebRTC signaling messages only; it does not transport media.
+Room state is process-local and this service is not production-ready for multi-replica use.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -20,11 +21,12 @@ from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconne
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-
 ROOM_ID_RE = re.compile(r"^[a-f0-9]{32}$")
 ACCOUNT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 MAX_FRAME_BYTES = 64 * 1024
 MAX_MESSAGES_PER_MINUTE = 120
+AUTH_TIMEOUT_SECONDS = 5
+DEFAULT_MAX_ACTIVE_ROOMS = 5000
 ALLOWED_SIGNAL_TYPES = {"offer", "answer", "ice", "hangup"}
 
 
@@ -51,20 +53,24 @@ def _sign(payload: dict[str, Any], secret: bytes) -> str:
 
 def _verify(token: str, secret: bytes) -> dict[str, Any]:
     try:
+        if not isinstance(token, str) or len(token) > 2048:
+            raise ValueError("malformed")
         body, supplied = token.split(".", 1)
         expected = _b64(hmac.new(secret, body.encode(), hashlib.sha256).digest())
         if not hmac.compare_digest(supplied, expected):
             raise ValueError("bad signature")
         payload = json.loads(_unb64(body))
-        if not isinstance(payload, dict):
-            raise ValueError("malformed")
-        expiry = payload.get("exp")
+        if not isinstance(payload, dict) or set(payload) != {"sub", "room", "exp", "nonce"}:
+            raise ValueError("malformed claims")
+        expiry = payload["exp"]
         if not isinstance(expiry, int) or isinstance(expiry, bool) or expiry <= int(time.time()):
             raise ValueError("expired or malformed")
-        if not isinstance(payload.get("nonce"), str) or not payload["nonce"]:
+        if not isinstance(payload["nonce"], str) or not 16 <= len(payload["nonce"]) <= 128:
             raise ValueError("missing nonce")
-        if not isinstance(payload.get("sub"), str) or not isinstance(payload.get("room"), str):
-            raise ValueError("missing identity claims")
+        if not isinstance(payload["sub"], str) or not ACCOUNT_ID_RE.fullmatch(payload["sub"]):
+            raise ValueError("invalid subject")
+        if not isinstance(payload["room"], str) or not ROOM_ID_RE.fullmatch(payload["room"]):
+            raise ValueError("invalid room")
         return payload
     except Exception as exc:
         raise ValueError("Invalid or expired participant ticket.") from exc
@@ -83,7 +89,7 @@ class CreateRoomRequest(BaseModel):
     participants: list[str] = Field(min_length=2, max_length=2)
 
 
-app = FastAPI(title="SPEEDY LIVE Signaling", version="0.1.0")
+app = FastAPI(title="SPEEDY LIVE Signaling", version="0.2.0")
 origins = [item.strip() for item in os.getenv("SPEEDY_LIVE_ALLOWED_ORIGINS", "").split(",") if item.strip()]
 app.add_middleware(
     CORSMiddleware,
@@ -98,6 +104,28 @@ _rooms: dict[str, Room] = {}
 
 def _configured() -> tuple[bytes, bytes]:
     return _secret("SPEEDY_LIVE_INTERNAL_TOKEN"), _secret("SPEEDY_LIVE_TICKET_SECRET")
+
+
+def _purge_expired_rooms(now: int) -> int:
+    """Remove expired room records so abandoned sessions cannot grow memory forever."""
+    expired = [
+        room_id for room_id, room in _rooms.items()
+        if room.expires_at <= now
+    ]
+    for room_id in expired:
+        _rooms.pop(room_id, None)
+    return len(expired)
+
+
+def _max_active_rooms() -> int:
+    raw = os.getenv("SPEEDY_LIVE_MAX_ACTIVE_ROOMS", str(DEFAULT_MAX_ACTIVE_ROOMS))
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=500, detail="Room capacity configuration is invalid.") from exc
+    if not 1 <= value <= 50000:
+        raise HTTPException(status_code=500, detail="Room capacity configuration is invalid.")
+    return value
 
 
 @app.get("/health")
@@ -116,13 +144,19 @@ async def create_room(request: CreateRoomRequest, authorization: str | None = He
         raise HTTPException(status_code=401, detail="Unauthorized")
     if len(set(request.participants)) != 2 or any(not ACCOUNT_ID_RE.fullmatch(p) for p in request.participants):
         raise HTTPException(status_code=422, detail="Exactly two distinct valid participant IDs are required.")
+
     now = int(time.time())
+    _purge_expired_rooms(now)
+    if len(_rooms) >= _max_active_rooms():
+        raise HTTPException(status_code=503, detail="Signaling room capacity is temporarily full.")
+
     try:
         ttl = int(os.getenv("SPEEDY_LIVE_ROOM_TTL_SECONDS", "900"))
     except ValueError as exc:
         raise HTTPException(status_code=500, detail="Room TTL configuration is invalid.") from exc
     if not 60 <= ttl <= 3600:
         raise HTTPException(status_code=500, detail="Room TTL configuration is invalid.")
+
     room_id = secrets.token_hex(16)
     room = Room(room_id, set(request.participants), now + ttl)
     _rooms[room_id] = room
@@ -154,8 +188,15 @@ async def signal(websocket: WebSocket, room_id: str):
         return
 
     await websocket.accept()
+    account_id = None
     try:
-        auth_frame = await websocket.receive_text()
+        try:
+            auth_frame = await asyncio.wait_for(
+                websocket.receive_text(), timeout=AUTH_TIMEOUT_SECONDS
+            )
+        except asyncio.TimeoutError:
+            await websocket.close(code=1008)
+            return
         if len(auth_frame.encode("utf-8")) > 4096:
             await websocket.close(code=1009)
             return
@@ -172,6 +213,9 @@ async def signal(websocket: WebSocket, room_id: str):
         if claims["room"] != room_id or account_id not in room.participants:
             await websocket.close(code=1008)
             return
+        if room.expires_at <= int(time.time()):
+            await websocket.close(code=1008)
+            return
         if nonce in room.consumed_ticket_nonces or account_id in room.sockets:
             await websocket.close(code=1008)
             return
@@ -181,6 +225,9 @@ async def signal(websocket: WebSocket, room_id: str):
 
         message_times: list[float] = []
         while True:
+            if room.expires_at <= int(time.time()):
+                await websocket.close(code=1008)
+                break
             raw = await websocket.receive_text()
             if len(raw.encode("utf-8")) > MAX_FRAME_BYTES:
                 await websocket.close(code=1009)
@@ -211,7 +258,10 @@ async def signal(websocket: WebSocket, room_id: str):
                 break
             target = room.sockets.get(recipient)
             if target is not None:
-                await target.send_json({"type": kind, "from": account_id, "payload": payload})
+                try:
+                    await target.send_json({"type": kind, "from": account_id, "payload": payload})
+                except (RuntimeError, WebSocketDisconnect):
+                    room.sockets.pop(recipient, None)
             if kind == "hangup":
                 break
     except WebSocketDisconnect:
@@ -222,6 +272,5 @@ async def signal(websocket: WebSocket, room_id: str):
         except RuntimeError:
             pass
     finally:
-        for participant, socket in list(room.sockets.items()):
-            if socket is websocket:
-                room.sockets.pop(participant, None)
+        if account_id is not None and room.sockets.get(account_id) is websocket:
+            room.sockets.pop(account_id, None)
