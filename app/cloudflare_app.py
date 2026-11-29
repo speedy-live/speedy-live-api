@@ -20,6 +20,7 @@ from .private_media_storage import private_storage
 from .d1_account_store import D1AccountStore
 from .d1_media_repository import D1MediaRepository
 from .d1_processing_job_repository import D1ProcessingJobRepository
+from .d1_call_invitation_repository import D1CallInvitationRepository
 from .cloudflare_email import send_verification_email
 from .media_validation import validate_image
 from .config import MAX_UPLOAD_BYTES
@@ -249,7 +250,7 @@ async def ready(request: Request):
             "status": engine_capability.status,
             "supported_modes": list(engine_capability.supported_modes),
         },
-        "live_calling": "not_implemented",
+        "live_calling": "invitation_workflow_only",
         "recording": "not_implemented",
     }
 
@@ -387,6 +388,83 @@ async def customer_me(account=Depends(customer_account)):
 @app.get("/admin/auth/me")
 async def admin_me(account=Depends(admin_account)):
     return {"id": account["id"], "email": account["email"], "role": "admin", "is_verified": True}
+
+@app.post("/calls/invitations", status_code=201)
+async def create_call_invitation(data: dict, request: Request, account=Depends(customer_account)):
+    """Invite one verified customer; this does not yet create a media room."""
+    callee_id = data.get("callee_account_id")
+    if not isinstance(callee_id, str) or not callee_id.strip() or len(callee_id) > 80:
+        raise HTTPException(status_code=422, detail="A valid customer account ID is required")
+    callee_id = callee_id.strip()
+    if callee_id == account["id"]:
+        raise HTTPException(status_code=422, detail="You cannot call your own account")
+
+    env = _env(request)
+    callee = await D1Store(env.DB).first(
+        """SELECT id FROM accounts
+           WHERE id=? AND role='customer' AND is_active=1 AND is_verified=1""",
+        (callee_id,),
+    )
+    if not callee:
+        raise HTTPException(status_code=404, detail="Customer account is unavailable")
+
+    try:
+        invitation = await D1CallInvitationRepository(env.DB).create(account["id"], callee_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {
+        "invitation": invitation,
+        "media_connection_available": False,
+        "message": "Call invitation sent. Live media connection is not enabled yet.",
+    }
+
+
+@app.get("/calls/invitations")
+async def list_call_invitations(request: Request, limit: int = 50,
+                                account=Depends(customer_account)):
+    items = await D1CallInvitationRepository(_env(request).DB).list_for_account(
+        account["id"], limit
+    )
+    return {"items": items, "media_connection_available": False}
+
+
+@app.post("/calls/invitations/{invitation_id}/accept")
+async def accept_call_invitation(invitation_id: str, request: Request,
+                                 account=Depends(customer_account)):
+    changed = await D1CallInvitationRepository(_env(request).DB).respond(
+        account["id"], invitation_id, "accepted"
+    )
+    if not changed:
+        raise HTTPException(status_code=404, detail="Pending call invitation not found")
+    return {
+        "invitation_id": invitation_id,
+        "status": "accepted",
+        "media_connection_available": False,
+        "message": "Invitation accepted. Live media connection is not enabled yet.",
+    }
+
+
+@app.post("/calls/invitations/{invitation_id}/reject")
+async def reject_call_invitation(invitation_id: str, request: Request,
+                                 account=Depends(customer_account)):
+    changed = await D1CallInvitationRepository(_env(request).DB).respond(
+        account["id"], invitation_id, "rejected"
+    )
+    if not changed:
+        raise HTTPException(status_code=404, detail="Pending call invitation not found")
+    return {"invitation_id": invitation_id, "status": "rejected"}
+
+
+@app.delete("/calls/invitations/{invitation_id}")
+async def cancel_call_invitation(invitation_id: str, request: Request,
+                                 account=Depends(customer_account)):
+    changed = await D1CallInvitationRepository(_env(request).DB).cancel(
+        account["id"], invitation_id
+    )
+    if not changed:
+        raise HTTPException(status_code=404, detail="Pending call invitation not found")
+    return {"invitation_id": invitation_id, "status": "cancelled"}
+
 
 @app.get("/admin/engine/status")
 async def admin_engine_status(request: Request, account=Depends(admin_account)):
