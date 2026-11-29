@@ -451,8 +451,11 @@ async def list_call_invitations(request: Request, limit: int = 50,
 @app.post("/calls/invitations/{invitation_id}/accept")
 async def accept_call_invitation(invitation_id: str, request: Request,
                                  account=Depends(customer_account)):
+    env = _env(request)
+    if getattr(env, "CALL_ROOMS", None) is None:
+        raise HTTPException(status_code=503, detail="Call signaling is not configured")
     try:
-        room = await D1CallInvitationRepository(_env(request).DB).accept(
+        room = await D1CallInvitationRepository(env.DB).accept(
             account["id"], invitation_id
         )
     except ValueError as exc:
@@ -462,8 +465,8 @@ async def accept_call_invitation(invitation_id: str, request: Request,
         "status": "accepted",
         "room_id": room["id"],
         "room_expires_at": room["expires_at"],
-        "media_connection_available": False,
-        "message": "Invitation accepted. The secure signaling connection is being prepared.",
+        "media_connection_available": True,
+        "message": "Invitation accepted. Retrieve your short-lived connection ticket to join the call.",
     }
 
 
@@ -481,13 +484,17 @@ async def get_call_room_ticket(room_id: str, request: Request,
     )
     if not room:
         raise HTTPException(status_code=404, detail="Active call room not found")
-    ticket = await _issue_call_ticket(account["id"], room, _env(request))
+    env = _env(request)
+    if getattr(env, "CALL_ROOMS", None) is None:
+        raise HTTPException(status_code=503, detail="Call signaling is not configured")
+    ticket = await _issue_call_ticket(account["id"], room, env)
     return {
         "room_id": room_id,
         "ticket": ticket,
-        "websocket_path": f"/calls/rooms/{room_id}/signal?ticket={ticket}",
+        "websocket_path": f"/calls/rooms/{room_id}/signal",
+        "auth_message": {"type": "auth", "ticket": ticket},
         "expires_in": 120,
-        "media_connection_available": False,
+        "media_connection_available": True,
     }
 
 
