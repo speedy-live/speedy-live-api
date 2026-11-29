@@ -1,11 +1,8 @@
 # SPEEDY LIVE — Backend API
 
-This repository contains two separate staging execution paths:
+This repository contains a self-hostable FastAPI service using SQLite and private local media storage. A legacy Cloudflare Worker adapter is retained in the source tree for reference only.
 
-1. A local FastAPI service using SQLite and private local media storage.
-2. A Cloudflare Python Worker implementation using D1, KV and a Queue.
-
-Neither path is production-ready. The Worker source is not deployed to Cloudflare.
+**Deployment decision: SPEEDY LIVE is not being deployed through Cloudflare.** Do not deploy this API, its AI engine, live signaling, calling or recording through Cloudflare Workers or Pages. Keep development and verification in GitHub; the eventual runtime will be hosted on infrastructure controlled by SPEEDY LIVE. No external AI transformation provider is part of the target architecture.
 
 ## Implemented in source
 
@@ -58,14 +55,14 @@ The five product modes are `photo`, `face`, `body`, `movement` and `full`. They 
 
 ### Processing queue and GPU service connection
 
-The Cloudflare Worker now uses two separate queues:
+The legacy Cloudflare Worker adapter contains two queue integrations (reference only; not the active deployment target):
 
 - `speedy-live-media-deletions-staging` for private media cleanup.
 - `speedy-live-processing-jobs-staging` for consent-checked inference requests, with a dedicated dead-letter queue.
 
 The processing consumer claims jobs atomically, rechecks customer ownership and consent, loads the customer's source and identity images from private staging storage, and calls the separately hosted GPU service over HTTPS. It stores validated output privately and exposes downloads only through the account-scoped API. Transient network/service failures are retried; a scheduled recovery task republishes undispatched queued jobs and recovers abandoned processing claims.
 
-The API discovers GPU capability only through the authenticated internal endpoint `GET /v1/capabilities`. Configure `ENGINE_BASE_URL` as a private HTTPS endpoint and `ENGINE_SERVICE_TOKEN` as a Cloudflare Worker secret; use the same high-entropy token in the private GPU service environment as `SPEEDY_ENGINE_SERVICE_TOKEN`. Do not expose the GPU service to browsers or commit the token. The GPU adapter still defaults to unavailable, so processing submission returns 503 until a real model is installed and qualified.
+The API discovers GPU capability only through the authenticated internal endpoint `GET /v1/capabilities`. Configure the GPU endpoint and its high-entropy service token only in the eventual self-hosted API and private GPU service environments. Do not expose the GPU service to browsers or commit the token. The GPU adapter still defaults to unavailable, so processing submission returns 503 until a real model is installed and qualified.
 
 Cloudflare KV is currently only a capped staging media store, not suitable as the final high-volume video/object-storage layer. Move customer media and generated outputs to private R2 object storage before broad customer workloads. Video jobs, streaming frames and live sessions are not enabled by this image-job pipeline.
 
@@ -91,15 +88,14 @@ Email delivery for the local service uses its configured SMTP settings. Never co
 
 ### Cloudflare Worker
 
-The local Wrangler example documents the D1 binding `DB`, KV binding `MEDIA_KV`, Queue producer `MEDIA_DELETIONS`, and local-only `JWT_SECRET` / `ALLOWED_ORIGINS` variables.
-
-Worker email delivery expects `EMAIL_API_URL`, `EMAIL_API_KEY`, and `EMAIL_FROM`. Configure these only as deployment secrets/variables after selecting and testing an email provider. Do not place secrets in Git or frontend `VITE_*` variables.
+The Wrangler files and Worker-specific variables are legacy compatibility references only. They are not deployment instructions and must not be used to deploy SPEEDY LIVE through Cloudflare. The active self-hosted API uses its own environment configuration; keep all credentials out of Git and frontend `VITE_*` variables.
 
 ## Deployment restrictions
 
-- Do not expose this staging API to real customers.
-- The API staging Worker target is `speedy-live-api-staging-v2`, and Cloudflare Workers Builds deploys from this repository's `main` branch. Keep all code, dependencies, migrations and deployment configuration required by the Worker on `main`. Verify the resulting staging deployment and bindings in Cloudflare before using the Worker. The customer and admin Pages staging deployments must be verified separately.
-- A push to `main` may trigger the configured staging Worker build/deployment. A successful GitHub commit alone does not prove Cloudflare deployment success.
-- Do not create or change production resources without explicit owner approval.
-- Keep credentials, tokens, private keys, customer photos, databases and model weights out of these public repositories.
-- Cloudflare Pages is for static frontends; Python inference/GPU hosting requires a separate deployment and cost decision.
+- **No Cloudflare deployment:** do not publish or deploy the SPEEDY LIVE API, AI engine, live signaling, calling or recording through Cloudflare Workers or Pages.
+- GitHub is the source-control and CI environment. A successful workflow verifies code/tests only; it does not mean the product is hosted or deployed.
+- The local FastAPI service, GPU inference service and live signaling service are separate self-hosted components. They require a future infrastructure decision, security review and explicit owner approval before any hosting is provisioned.
+- Do not use a third-party AI transformation API or hosted inference provider.
+- Do not expose staging services to real customers.
+- Keep credentials, tokens, private keys, customer photos, databases and model weights out of public repositories.
+- Do not purchase or provision paid hosting/GPU resources without explicit owner approval.
