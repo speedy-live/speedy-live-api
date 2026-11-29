@@ -27,3 +27,36 @@ CREATE INDEX IF NOT EXISTS idx_processing_jobs_owner_created
     ON processing_jobs(account_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_processing_jobs_status_created
     ON processing_jobs(status, created_at);
+
+-- A job's source photo and identity must belong to the same customer as the job.
+CREATE TRIGGER IF NOT EXISTS trg_processing_jobs_owner_insert
+BEFORE INSERT ON processing_jobs
+FOR EACH ROW
+WHEN
+    NOT EXISTS (
+        SELECT 1 FROM media_assets
+        WHERE id = NEW.source_media_id AND account_id = NEW.account_id AND deleted_at IS NULL
+    )
+    OR NOT EXISTS (
+        SELECT 1 FROM photo_identities
+        WHERE id = NEW.identity_id AND account_id = NEW.account_id AND deleted_at IS NULL
+    )
+BEGIN
+    SELECT RAISE(ABORT, 'processing job assets must belong to the job owner and be active');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_processing_jobs_owner_update
+BEFORE UPDATE OF account_id, source_media_id, identity_id ON processing_jobs
+FOR EACH ROW
+WHEN
+    NOT EXISTS (
+        SELECT 1 FROM media_assets
+        WHERE id = NEW.source_media_id AND account_id = NEW.account_id AND deleted_at IS NULL
+    )
+    OR NOT EXISTS (
+        SELECT 1 FROM photo_identities
+        WHERE id = NEW.identity_id AND account_id = NEW.account_id AND deleted_at IS NULL
+    )
+BEGIN
+    SELECT RAISE(ABORT, 'processing job assets must belong to the job owner and be active');
+END;
