@@ -1,3 +1,4 @@
-# Research-only dependency. Do not add this to the production GPU service
-# image until hardware, security, CUDA and deployment requirements are approved.
+# Research-only dependencies; never installed in the production API image.
 torch==2.5.1
+torchvision==0.20.1
+Pillow==11.1.0
