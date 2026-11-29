@@ -2,7 +2,7 @@
 import io
 import warnings
 
-from PIL import Image, Image.DecompressionBombError, ImageFile, UnidentifiedImageError
+from PIL import Image, ImageFile, UnidentifiedImageError
 
 ALLOWED_TYPES = {
     "image/jpeg": "JPEG",
