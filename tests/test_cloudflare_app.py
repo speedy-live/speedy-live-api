@@ -218,3 +218,73 @@ def test_transactional_email_worker_path_uses_platform_fetch(monkeypatch):
     assert captured["content_type"] == "application/json"
     assert captured["body"]["to"] == ["customer@example.test"]
     assert "worker-token" in captured["body"]["text"]
+
+
+def test_call_invitation_routes_require_customer_auth_and_only_target_verified_customers(monkeypatch):
+    class FakeStore:
+        def __init__(self, binding):
+            pass
+
+        async def first(self, sql, params):
+            assert "role='customer'" in sql
+            assert "is_verified=1" in sql
+            return {"id": params[0]} if params[0] == "verified-customer" else None
+
+    class FakeInvitations:
+        def __init__(self, binding):
+            pass
+
+        async def create(self, caller_id, callee_id):
+            assert caller_id == "caller-customer"
+            assert callee_id == "verified-customer"
+            return {
+                "id": "invite-1", "caller_account_id": caller_id,
+                "callee_account_id": callee_id, "status": "pending",
+            }
+
+    async def fake_auth(request: Request, credentials=Depends(cloudflare_app.bearer)):
+        return (
+            {"id": "caller-customer", "email": "caller@example.test", "role": "customer",
+             "is_verified": 1, "is_active": 1},
+            {"jti": "test-jti", "exp": 2_000_000_000},
+        )
+
+    monkeypatch.setattr(cloudflare_app, "D1Store", FakeStore)
+    monkeypatch.setattr(cloudflare_app, "D1CallInvitationRepository", FakeInvitations)
+    cloudflare_app.app.dependency_overrides[cloudflare_app._account_from_token] = fake_auth
+    try:
+        client = _client()
+        headers = {"Authorization": "Bearer customer-token"}
+        own = client.post("/calls/invitations", headers=headers,
+                          json={"callee_account_id": "caller-customer"})
+        assert own.status_code == 422
+
+        missing = client.post("/calls/invitations", headers=headers,
+                              json={"callee_account_id": "unverified-customer"})
+        assert missing.status_code == 404
+
+        created = client.post("/calls/invitations", headers=headers,
+                              json={"callee_account_id": "verified-customer"})
+        assert created.status_code == 201
+        payload = created.json()
+        assert payload["invitation"]["status"] == "pending"
+        assert payload["media_connection_available"] is False
+    finally:
+        cloudflare_app.app.dependency_overrides.pop(cloudflare_app._account_from_token, None)
+
+
+def test_call_invitation_routes_reject_admin_accounts(monkeypatch):
+    async def fake_auth(request: Request, credentials=Depends(cloudflare_app.bearer)):
+        return (
+            {"id": "admin-1", "email": "admin@example.test", "role": "admin",
+             "is_verified": 1, "is_active": 1},
+            {"jti": "test-jti", "exp": 2_000_000_000},
+        )
+
+    cloudflare_app.app.dependency_overrides[cloudflare_app._account_from_token] = fake_auth
+    try:
+        response = _client().get("/calls/invitations",
+                                 headers={"Authorization": "Bearer admin-token"})
+        assert response.status_code == 403
+    finally:
+        cloudflare_app.app.dependency_overrides.pop(cloudflare_app._account_from_token, None)
