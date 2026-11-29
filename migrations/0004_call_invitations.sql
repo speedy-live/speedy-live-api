@@ -34,3 +34,17 @@ CREATE TABLE IF NOT EXISTS call_rooms (
 );
 CREATE INDEX IF NOT EXISTS idx_call_rooms_expiry
     ON call_rooms(status, expires_at);
+
+CREATE TRIGGER IF NOT EXISTS trg_call_rooms_require_accepted_invitation
+BEFORE INSERT ON call_rooms
+FOR EACH ROW
+WHEN NOT EXISTS (
+    SELECT 1 FROM call_invitations
+    WHERE id=NEW.invitation_id
+      AND status='accepted'
+      AND caller_account_id=NEW.caller_account_id
+      AND callee_account_id=NEW.callee_account_id
+)
+BEGIN
+    SELECT RAISE(ABORT, 'call room requires the matching accepted invitation');
+END;
