@@ -25,6 +25,7 @@ from .media_validation import validate_image
 from .config import MAX_UPLOAD_BYTES
 from .worker_crypto import constant_time_equal, hmac_sha256, pbkdf2_sha256, sha256_hex
 from .engine.runtime import swap_engine
+from .engine.service_client import get_engine_capability
 from .engine.contract import IdentityManifest, IdentityPhoto, SwapMode, validate_identity_manifest
 
 app = FastAPI(title="SPEEDY LIVE API", version="0.3.0-cloudflare")
@@ -178,9 +179,9 @@ async def health():
     return {"status": "ok", "service": "speedy-live-api-cloudflare"}
 
 @app.get("/engine/capabilities")
-async def engine_capabilities():
+async def engine_capabilities(request: Request):
     """Report the installed runtime's actual capability; never simulate readiness."""
-    capability = await swap_engine.capability()
+    capability = await get_engine_capability(_env(request))
     return {
         "engine_name": capability.name,
         "contract_version": capability.contract_version,
@@ -397,7 +398,7 @@ async def admin_engine_status(request: Request, account=Depends(admin_account)):
         d1_ok = False
     media_configured = bool(getattr(env, "MEDIA_KV", None))
     queue_configured = bool(getattr(env, "MEDIA_DELETIONS", None))
-    capability = await swap_engine.capability()
+    capability = await get_engine_capability(env)
     return {
         "service": "SPEEDY LIVE",
         "environment": "staging",
@@ -433,7 +434,7 @@ async def submit_processing_job(data: dict, request: Request, account=Depends(cu
     media_id = str(data.get("media_id", "")).strip()
     identity_id = str(data.get("identity_id", "")).strip()
     mode = str(data.get("mode", "")).strip()
-    capability = await swap_engine.capability()
+    capability = await get_engine_capability(_env(request))
     if (not capability.available or not capability.qualified
             or mode not in capability.supported_modes):
         raise HTTPException(
