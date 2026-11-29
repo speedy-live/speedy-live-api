@@ -133,6 +133,21 @@ async def health():
     return {"status": "ok", "service": "speedy-live-signaling", "media_transport": False}
 
 
+@app.get("/ready")
+async def readiness():
+    # Liveness is not production readiness: state is currently process-local.
+    return {
+        "ready": False,
+        "service": "speedy-live-signaling",
+        "room_state": "process_local",
+        "distributed_presence": False,
+        "media_transport": False,
+        "turn_configured": False,
+        "recording": False,
+        "reason": "Durable room state, distributed presence, TURN and media transport are not implemented.",
+    }
+
+
 @app.post("/internal/rooms")
 async def create_room(request: CreateRoomRequest, authorization: str | None = Header(default=None)):
     try:
