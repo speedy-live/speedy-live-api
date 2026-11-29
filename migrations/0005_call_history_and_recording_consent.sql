@@ -13,3 +13,30 @@ CREATE TABLE IF NOT EXISTS call_recording_consents (
 );
 CREATE INDEX IF NOT EXISTS idx_call_recording_consents_room
     ON call_recording_consents(room_id, consented);
+
+-- Existing accepted rooms predate the explicit lifecycle column.
+UPDATE call_rooms SET started_at=created_at WHERE started_at IS NULL;
+
+CREATE TRIGGER IF NOT EXISTS trg_call_recording_consent_participant_insert
+BEFORE INSERT ON call_recording_consents
+FOR EACH ROW
+WHEN NOT EXISTS (
+    SELECT 1 FROM call_rooms
+    WHERE id=NEW.room_id
+      AND (caller_account_id=NEW.account_id OR callee_account_id=NEW.account_id)
+)
+BEGIN
+    SELECT RAISE(ABORT, 'recording consent must belong to a call participant');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_call_recording_consent_participant_update
+BEFORE UPDATE OF room_id,account_id ON call_recording_consents
+FOR EACH ROW
+WHEN NOT EXISTS (
+    SELECT 1 FROM call_rooms
+    WHERE id=NEW.room_id
+      AND (caller_account_id=NEW.account_id OR callee_account_id=NEW.account_id)
+)
+BEGIN
+    SELECT RAISE(ABORT, 'recording consent must belong to a call participant');
+END;
