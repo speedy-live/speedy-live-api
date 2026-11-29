@@ -1,0 +1,29 @@
+-- Durable, customer-owned processing jobs. No inference is enabled by this schema alone.
+CREATE TABLE IF NOT EXISTS processing_jobs (
+    id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    source_media_id TEXT NOT NULL REFERENCES media_assets(id) ON DELETE RESTRICT,
+    identity_id TEXT NOT NULL REFERENCES photo_identities(id) ON DELETE RESTRICT,
+    mode TEXT NOT NULL CHECK(mode IN ('photo','face','body','movement','full')),
+    status TEXT NOT NULL CHECK(status IN ('queued','processing','completed','failed','cancelled')),
+    progress INTEGER NOT NULL DEFAULT 0 CHECK(progress BETWEEN 0 AND 100),
+    stage TEXT NOT NULL DEFAULT 'queued',
+    result_storage_key TEXT,
+    result_mime_type TEXT,
+    result_byte_size INTEGER,
+    error_code TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    started_at TEXT,
+    completed_at TEXT,
+    cancelled_at TEXT,
+    CHECK(
+      (status = 'completed' AND result_storage_key IS NOT NULL AND result_mime_type IS NOT NULL AND result_byte_size > 0 AND progress = 100)
+      OR
+      (status <> 'completed' AND result_storage_key IS NULL AND result_mime_type IS NULL AND result_byte_size IS NULL)
+    )
+);
+CREATE INDEX IF NOT EXISTS idx_processing_jobs_owner_created
+    ON processing_jobs(account_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_processing_jobs_status_created
+    ON processing_jobs(status, created_at);
