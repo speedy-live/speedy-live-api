@@ -181,7 +181,7 @@ class CallRoomDurableObject(DurableObject):
             attachment["message_times"] = []
             websocket.serializeAttachment(attachment)
             websocket.send(json.dumps({"type": "ready", "room_id": room_id}))
-            pending_key = "pending:" + claims["sub"]
+            pending_key = "pending:" + room_id + ":" + claims["sub"]
             pending_messages = await self.ctx.storage.get(pending_key) or []
             if pending_messages:
                 await self.ctx.storage.delete(pending_key)
@@ -263,7 +263,7 @@ class CallRoomDurableObject(DurableObject):
         elif kind != "hangup":
             # The first participant may join before the second. Persist bounded
             # offer/answer/ICE messages so the initial SDP offer is not lost.
-            pending_key = "pending:" + recipient
+            pending_key = "pending:" + room_id + ":" + recipient
             pending = await self.ctx.storage.get(pending_key) or []
             encoded = json.dumps(outgoing)
             pending_size = sum(len(json.dumps(item).encode("utf-8")) for item in pending)
@@ -276,11 +276,11 @@ class CallRoomDurableObject(DurableObject):
 
         if kind == "hangup":
             await self.ctx.storage.deleteAlarm()
-            await self.ctx.storage.delete("pending:" + room["caller_account_id"])
-            await self.ctx.storage.delete("pending:" + room["callee_account_id"])
+            await self.ctx.storage.delete("pending:" + room_id + ":" + room["caller_account_id"])
+            await self.ctx.storage.delete("pending:" + room_id + ":" + room["callee_account_id"])
             await D1Store(self.env.DB).run(
-                "UPDATE call_rooms SET status='ended' WHERE id=? AND status='active'",
-                (room_id,),
+                "UPDATE call_rooms SET status='ended',ended_at=? WHERE id=? AND status='active'",
+                (datetime.now(timezone.utc).isoformat(), room_id),
             )
             websocket.close(1000, "Call ended")
 
@@ -306,11 +306,11 @@ class CallRoomDurableObject(DurableObject):
         if expiry <= int(time.time()):
             for websocket in self.ctx.get_websockets():
                 websocket.close(1008, "Call room expired")
-            await self.ctx.storage.delete("pending:" + room["caller_account_id"])
-            await self.ctx.storage.delete("pending:" + room["callee_account_id"])
+            await self.ctx.storage.delete("pending:" + room_id + ":" + room["caller_account_id"])
+            await self.ctx.storage.delete("pending:" + room_id + ":" + room["callee_account_id"])
             await D1Store(self.env.DB).run(
-                "UPDATE call_rooms SET status='expired' WHERE id=? AND status='active'",
-                (room_id,),
+                "UPDATE call_rooms SET status='expired',ended_at=? WHERE id=? AND status='active'",
+                (datetime.now(timezone.utc).isoformat(), room_id),
             )
             await self.ctx.storage.deleteAlarm()
         else:
@@ -373,8 +373,8 @@ class Default(WorkerEntrypoint):
             (now,),
         )
         await D1Store(env.DB).run(
-            "UPDATE call_rooms SET status='expired' WHERE status='active' AND expires_at<=?",
-            (now,),
+            "UPDATE call_rooms SET status='expired',ended_at=? WHERE status='active' AND expires_at<=?",
+            (now, now),
         )
         repository = D1MediaRepository(env.DB)
         pending = await repository.pending_deletions(limit=100)
