@@ -268,7 +268,7 @@ def test_call_invitation_routes_require_customer_auth_and_only_target_verified_c
         assert created.status_code == 201
         payload = created.json()
         assert payload["invitation"]["status"] == "pending"
-        assert payload["media_connection_available"] is False
+        assert payload["media_transport_ready"] is False
     finally:
         cloudflare_app.app.dependency_overrides.pop(cloudflare_app._account_from_token, None)
 
@@ -364,6 +364,7 @@ def test_accept_call_invitation_creates_room_only_when_durable_object_is_bound(m
         payload = response.json()
         assert payload["status"] == "accepted"
         assert payload["room_id"] == "b" * 32
-        assert payload["media_connection_available"] is True
+        assert payload["signaling_available"] is True
+        assert payload["media_transport_ready"] is False
     finally:
         cloudflare_app.app.dependency_overrides.pop(cloudflare_app._account_from_token, None)
