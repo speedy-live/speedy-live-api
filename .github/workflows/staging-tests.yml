@@ -143,6 +143,30 @@ jobs:
         run: uv sync --all-groups
       - name: Install pinned Wrangler CLI
         run: npm install
+      - name: Ensure private processing queues exist
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -o pipefail
+          ensure_queue() {
+            queue_name="$1"
+            output_file="$(mktemp)"
+            if npx wrangler queues create "$queue_name" 2>&1 | tee "$output_file"; then
+              rm -f "$output_file"
+              return 0
+            fi
+            if grep -Eqi 'already exists|already been created|duplicate' "$output_file"; then
+              rm -f "$output_file"
+              return 0
+            fi
+            cat "$output_file"
+            rm -f "$output_file"
+            return 1
+          }
+          ensure_queue speedy-live-processing-jobs-staging
+          ensure_queue speedy-live-processing-jobs-dlq-staging
       - name: Apply pending migrations to staging D1
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
