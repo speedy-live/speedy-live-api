@@ -34,10 +34,11 @@ The Cloudflare Worker now contains the first authenticated call lifecycle:
 - `GET /calls/invitations` — list invitations and any accepted room ID for the authenticated customer.
 - `POST /calls/invitations/{id}/accept` — atomically accept the pending invitation and create a 15-minute D1 call-room record.
 - `POST /calls/invitations/{id}/reject` and `DELETE /calls/invitations/{id}` — reject or cancel pending invitations.
+- `GET /calls/ice-config` — return configured public STUN URLs and short-lived, account-bound TURN REST credentials. The `TURN_SHARED_SECRET` never leaves the Worker.
 - `GET /calls/rooms/{room_id}/ticket` — issue a room- and account-scoped, single-use 2-minute ticket.
 - `GET /calls/rooms/{room_id}/signal` with `Upgrade: websocket` — routes to the room's `CallRoomDurableObject`. The client sends the ticket in its first WebSocket message, not in the URL.
 
-The `CALL_ROOMS` Durable Object binding coordinates each room with hibernatable WebSockets. D1 migrations create invitation and room records and enforce that a room can only be created for the matching accepted invitation. Hangup ends the D1 room; scheduled maintenance expires stale invitations and rooms.
+The `CALL_ROOMS` Durable Object binding coordinates each room with hibernatable WebSockets. Configure `STUN_URLS`, `TURN_URLS` and the secret `TURN_SHARED_SECRET` to enable ICE/TURN; TURN credentials are generated with a bounded TTL (60–3600 seconds, default 600). The standalone website only receives the short-lived credential, never the shared secret. D1 migrations create invitation and room records and enforce that a room can only be created for the matching accepted invitation. Hangup ends the D1 room; scheduled maintenance expires stale invitations and rooms.
 
 This is a signaling foundation, not a finished calling product. A separate draft customer website PR adds gated invitation controls and a peer-to-peer WebRTC client; preview mode and the calling feature flag remain disabled. Public STUN configuration, an owned TURN relay, cross-network call qualification, media transport verification, recording and playback remain outstanding. API responses deliberately report signaling availability separately from media transport readiness.
 
