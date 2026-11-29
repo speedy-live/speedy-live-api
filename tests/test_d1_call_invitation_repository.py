@@ -116,6 +116,6 @@ async def test_cancel_only_updates_pending_invites_owned_by_caller():
 @pytest.mark.asyncio
 async def test_invalid_response_is_rejected_without_database_write():
     binding = FakeD1()
-    with pytest.raises(ValueError, match="Unsupported"):
+    with pytest.raises(ValueError, match="Use accept"):
         await D1CallInvitationRepository(binding).respond("callee", "invite", "connected")
     assert binding.calls == []
