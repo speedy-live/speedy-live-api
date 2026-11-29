@@ -1,32 +1,37 @@
 # SPEEDY LIVE Live Media Signaling
 
-This is a separate, self-hosted signaling service foundation. It is not a Cloudflare Worker or Pages application and is not deployed by the API workflow.
+This is a separate service in the SPEEDY LIVE API repository. It is designed to run as a dedicated signaling service, while the customer-facing API remains the authenticated control plane. It is not deployed as a Cloudflare Worker.
 
-## Scope of this prototype
-- Authenticated internal room creation using a shared service-to-service secret.
-- Two participant slots per room.
-- Short-lived HMAC-signed participant tickets.
-- WebSocket signaling for WebRTC offer, answer and ICE messages.
-- Strict message validation, room membership checks, bounded message size and per-connection rate limiting.
+## Implemented prototype scope
+- Internal room creation protected by a high-entropy service-to-service bearer secret.
+- Exactly two distinct account identifiers per room.
+- Short-lived, HMAC-signed, single-use participant tickets with strict claim validation.
+- WebSocket signaling for WebRTC offer, answer, ICE and hangup messages.
+- Room membership enforcement, authentication timeout, message-size and rate limits.
+- Expired-room cleanup and a configurable active-room ceiling.
 - No SDP/ICE/media payload logging.
 
-## Explicit limitations
-This prototype stores rooms and active sockets in process memory. Restarting the service loses rooms; multiple replicas do not share state. It is not production-ready until a durable room/session store, distributed presence, abuse controls, observability and deployment hardening are implemented.
+## Explicit limitations — not production-ready
+Room records, active sockets and consumed ticket nonces are held in process memory. A process restart loses all rooms and ticket-use history; multiple replicas do not share state. Before production, implement durable room/session state and distributed presence/nonce coordination, authenticated call invitation and acceptance through the main API, abuse controls, operational monitoring, TLS, TURN relay, load testing and a security review.
 
-This service only exchanges signaling messages. It does not relay media, perform AI transformations, or record calls. WebRTC peer connectivity requires a separately operated TURN relay for restrictive networks. Server-side AI video processing and recording require a media server/SFU pipeline, which is not implemented here.
+This service only exchanges signaling messages. It does not transport/relay audio or video, perform AI transformations, or record calls. A WebRTC media path needs TURN for restrictive networks; server-side AI effects and recording need a separate SFU/media pipeline, which is not implemented here.
 
 ## Configuration
 - `SPEEDY_LIVE_INTERNAL_TOKEN`: high-entropy secret shared only with the trusted SPEEDY LIVE API backend.
-- `SPEEDY_LIVE_TICKET_SECRET`: independent high-entropy signing secret, at least 32 bytes.
+- `SPEEDY_LIVE_TICKET_SECRET`: independent HMAC signing secret, at least 32 bytes.
 - `SPEEDY_LIVE_ALLOWED_ORIGINS`: comma-separated exact browser origins.
-- `SPEEDY_LIVE_ROOM_TTL_SECONDS`: optional room lifetime, default 900 seconds.
+- `SPEEDY_LIVE_ROOM_TTL_SECONDS`: optional room lifetime, default 900 seconds (60–3600).
+- `SPEEDY_LIVE_MAX_ACTIVE_ROOMS`: optional process-local active room ceiling, default 5000 (1–50000).
 
-Do not commit secrets. Use TLS at the service boundary. Internal room creation must only be reachable by the trusted API backend.
+Do not commit secrets. Use TLS at the service boundary. Never expose the internal room-creation endpoint to browsers; it must only be reachable by the trusted API backend.
 
 ## Local development
 Install `requirements.txt` in an isolated environment, set both secrets, then run:
-`uvicorn app:app --host 127.0.0.1 --port 8788`
 
-The endpoint `GET /health` is a process liveness check and reveals no secrets. `POST /internal/rooms` creates a room for exactly two distinct account IDs. Each participant connects to `/v1/rooms/{room_id}/signal` and sends an auth message as the first WebSocket frame within five seconds.
+```sh
+uvicorn app:app --host 127.0.0.1 --port 8788
+```
 
-The service must not be exposed publicly until persistent state, distributed coordination, TLS, rate limits, monitoring, operational secrets and security review are complete.
+`GET /health` is a liveness check and does not claim media readiness. `POST /internal/rooms` creates a room for exactly two distinct account IDs. Each participant connects to `/v1/rooms/{room_id}/signal` and sends an auth message as the first WebSocket frame within five seconds.
+
+The service must not be exposed publicly until persistent state, distributed coordination, authenticated invitation/acceptance, TLS, TURN, abuse controls, monitoring, load testing and security review are complete.
