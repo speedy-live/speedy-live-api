@@ -112,6 +112,7 @@ class CallRoomDurableObject(DurableObject):
 
         client, server = WebSocketPair.new().object_values()
         self.ctx.acceptWebSocket(server)
+        await self.ctx.storage.setAlarm(int(time.time() * 1000) + 5000)
         server.serializeAttachment({
             "room_id": room_id,
             "authenticated": False,
@@ -177,6 +178,12 @@ class CallRoomDurableObject(DurableObject):
             attachment["message_times"] = []
             websocket.serializeAttachment(attachment)
             websocket.send(json.dumps({"type": "ready", "room_id": room_id}))
+            sockets = self.ctx.get_websockets()
+            if sockets and all(
+                (socket.deserializeAttachment() or {}).get("authenticated") is True
+                for socket in sockets
+            ):
+                await self.ctx.storage.deleteAlarm()
             return
 
         account_id = attachment.get("account_id")
@@ -246,6 +253,13 @@ class CallRoomDurableObject(DurableObject):
                 (room_id,),
             )
             websocket.close(1000, "Call ended")
+
+    async def alarm(self):
+        # Close unauthenticated sockets five seconds after the room handshake.
+        for websocket in self.ctx.get_websockets():
+            attachment = websocket.deserializeAttachment() or {}
+            if attachment.get("authenticated") is not True:
+                websocket.close(1008, "Authentication timeout")
 
     async def webSocketClose(self, websocket, code, reason, was_clean):
         # The hibernation API requires the server side to complete the close handshake.
