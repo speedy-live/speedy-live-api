@@ -241,6 +241,10 @@ class CallRoomDurableObject(DurableObject):
                     pass
                 break
         if kind == "hangup":
+            await D1Store(self.env.DB).run(
+                "UPDATE call_rooms SET status='ended' WHERE id=? AND status='active'",
+                (room_id,),
+            )
             websocket.close(1000, "Call ended")
 
     async def webSocketClose(self, websocket, code, reason, was_clean):
