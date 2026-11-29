@@ -553,6 +553,89 @@ async def get_call_room_ticket(room_id: str, request: Request,
     }
 
 
+@app.get("/calls/history")
+async def get_call_history(request: Request, limit: int = 50,
+                           account=Depends(customer_account)):
+    """Return only call history belonging to the authenticated participant."""
+    safe_limit = max(1, min(int(limit), 100))
+    items = await D1Store(_env(request).DB).all(
+        """SELECT r.id AS room_id,r.invitation_id,r.status,r.created_at,
+                  r.started_at,r.ended_at,r.expires_at,
+                  CASE WHEN r.caller_account_id=? THEN r.callee_account_id
+                       ELSE r.caller_account_id END AS peer_account_id,
+                  (SELECT COUNT(*) FROM call_recording_consents c
+                   WHERE c.room_id=r.id AND c.consented=1) AS recording_consent_count
+           FROM call_rooms r
+           WHERE r.caller_account_id=? OR r.callee_account_id=?
+           ORDER BY r.created_at DESC LIMIT ?""",
+        (account["id"], account["id"], account["id"], safe_limit),
+    )
+    return {"items": items, "recording_available": False}
+
+
+@app.get("/calls/rooms/{room_id}/recording-consent")
+async def get_call_recording_consent(room_id: str, request: Request,
+                                     account=Depends(customer_account)):
+    db = D1Store(_env(request).DB)
+    room = await db.first(
+        """SELECT id,status,caller_account_id,callee_account_id
+           FROM call_rooms WHERE id=? AND (caller_account_id=? OR callee_account_id=?)""",
+        (room_id, account["id"], account["id"]),
+    )
+    if not room:
+        raise HTTPException(status_code=404, detail="Call room not found")
+    consents = await db.all(
+        """SELECT account_id,consented,updated_at FROM call_recording_consents
+           WHERE room_id=?""",
+        (room_id,),
+    )
+    by_account = {item["account_id"]: bool(item["consented"]) for item in consents}
+    return {
+        "room_id": room_id,
+        "participants": {
+            room["caller_account_id"]: by_account.get(room["caller_account_id"], False),
+            room["callee_account_id"]: by_account.get(room["callee_account_id"], False),
+        },
+        "both_participants_consented": (
+            by_account.get(room["caller_account_id"], False)
+            and by_account.get(room["callee_account_id"], False)
+        ),
+        "recording_available": False,
+        "message": "Consent preferences are recorded, but call recording is not implemented or enabled.",
+    }
+
+
+@app.put("/calls/rooms/{room_id}/recording-consent")
+async def set_call_recording_consent(room_id: str, data: dict, request: Request,
+                                     account=Depends(customer_account)):
+    consented = data.get("consented")
+    if not isinstance(consented, bool):
+        raise HTTPException(status_code=422, detail="consented must be true or false")
+    db = D1Store(_env(request).DB)
+    room = await db.first(
+        """SELECT id,status FROM call_rooms
+           WHERE id=? AND status='active' AND expires_at>?
+             AND (caller_account_id=? OR callee_account_id=?)""",
+        (room_id, datetime.now(timezone.utc).isoformat(), account["id"], account["id"]),
+    )
+    if not room:
+        raise HTTPException(status_code=404, detail="Active call room not found")
+    now = datetime.now(timezone.utc).isoformat()
+    await db.run(
+        """INSERT INTO call_recording_consents(room_id,account_id,consented,updated_at)
+           VALUES(?,?,?,?)
+           ON CONFLICT(room_id,account_id) DO UPDATE SET
+             consented=excluded.consented,updated_at=excluded.updated_at""",
+        (room_id, account["id"], 1 if consented else 0, now),
+    )
+    return {
+        "room_id": room_id,
+        "your_consent": consented,
+        "recording_available": False,
+        "message": "Your recording consent preference was saved. Recording remains unavailable until a recording service is implemented.",
+    }
+
+
 @app.post("/calls/invitations/{invitation_id}/reject")
 async def reject_call_invitation(invitation_id: str, request: Request,
                                  account=Depends(customer_account)):
