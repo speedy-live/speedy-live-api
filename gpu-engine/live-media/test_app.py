@@ -74,3 +74,26 @@ def test_room_ticket_cannot_be_reused_for_another_room(client):
         socket.send_json({"type": "auth", "ticket": ticket})
         with pytest.raises(Exception):
             socket.receive_json()
+
+
+def test_participant_ticket_is_single_use(client):
+    room = create_room(client)
+    ticket = room["participant_tickets"]["account_A"]
+    with client.websocket_connect(f"/v1/rooms/{room['room_id']}/signal") as socket:
+        socket.send_json({"type": "auth", "ticket": ticket})
+        assert socket.receive_json()["type"] == "ready"
+    with client.websocket_connect(f"/v1/rooms/{room['room_id']}/signal") as socket:
+        socket.send_json({"type": "auth", "ticket": ticket})
+        with pytest.raises(Exception):
+            socket.receive_json()
+
+
+def test_signaling_rejects_non_string_message_type(client):
+    room = create_room(client)
+    ticket = room["participant_tickets"]["account_A"]
+    with client.websocket_connect(f"/v1/rooms/{room['room_id']}/signal") as socket:
+        socket.send_json({"type": "auth", "ticket": ticket})
+        assert socket.receive_json()["type"] == "ready"
+        socket.send_json({"type": ["offer"], "to": "account_B", "payload": {"sdp": "x"}})
+        with pytest.raises(Exception):
+            socket.receive_json()
