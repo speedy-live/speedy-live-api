@@ -101,6 +101,9 @@ class CallRoomDurableObject(DurableObject):
         if not room:
             return Response("Active call room not found", status=404)
 
+        if len(self.ctx.get_websockets()) >= 2:
+            return Response("Call room is full", status=429)
+
         await self.ctx.storage.put("room:" + room_id, {
             "caller_account_id": room["caller_account_id"],
             "callee_account_id": room["callee_account_id"],
@@ -133,6 +136,16 @@ class CallRoomDurableObject(DurableObject):
             return
 
         if attachment.get("authenticated") is not True:
+            try:
+                room_expiry = int(__import__("datetime").datetime.fromisoformat(
+                    room["expires_at"].replace("Z", "+00:00")
+                ).timestamp())
+            except Exception:
+                websocket.close(1011, "Invalid room expiry")
+                return
+            if room_expiry <= int(time.time()):
+                websocket.close(1008, "Call room expired")
+                return
             try:
                 auth_data = json.loads(message)
             except ValueError:
