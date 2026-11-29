@@ -1,0 +1,76 @@
+import pytest
+from fastapi.testclient import TestClient
+
+import app as signaling
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setenv("SPEEDY_LIVE_INTERNAL_TOKEN", "internal-secret-" + "x" * 40)
+    monkeypatch.setenv("SPEEDY_LIVE_TICKET_SECRET", "ticket-secret-" + "y" * 40)
+    monkeypatch.setenv("SPEEDY_LIVE_ROOM_TTL_SECONDS", "900")
+    signaling._rooms.clear()
+    return TestClient(signaling.app)
+
+
+def create_room(client):
+    response = client.post(
+        "/internal/rooms",
+        headers={"Authorization": "Bearer " + "internal-secret-" + "x" * 40},
+        json={"participants": ["account_A", "account_B"]},
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_health_does_not_expose_secrets(client):
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ok",
+        "service": "speedy-live-signaling",
+        "media_transport": False,
+    }
+
+
+def test_room_creation_requires_internal_secret(client):
+    response = client.post("/internal/rooms", json={"participants": ["a", "b"]})
+    assert response.status_code == 401
+
+
+def test_room_creation_requires_two_distinct_accounts(client):
+    response = client.post(
+        "/internal/rooms",
+        headers={"Authorization": "Bearer " + "internal-secret-" + "x" * 40},
+        json={"participants": ["same", "same"]},
+    )
+    assert response.status_code == 422
+
+
+def test_websocket_requires_valid_participant_ticket(client):
+    room = create_room(client)
+    with client.websocket_connect(f"/v1/rooms/{room['room_id']}/signal") as socket:
+        socket.send_json({"type": "auth", "ticket": "forged"})
+        with pytest.raises(Exception):
+            socket.receive_json()
+
+
+def test_websocket_authenticates_and_rejects_wrong_room_member(client):
+    room = create_room(client)
+    ticket = room["participant_tickets"]["account_A"]
+    with client.websocket_connect(f"/v1/rooms/{room['room_id']}/signal") as socket:
+        socket.send_json({"type": "auth", "ticket": ticket})
+        assert socket.receive_json()["type"] == "ready"
+        socket.send_json({"type": "offer", "to": "not-a-room-member", "payload": {"sdp": "x"}})
+        with pytest.raises(Exception):
+            socket.receive_json()
+
+
+def test_room_ticket_cannot_be_reused_for_another_room(client):
+    first = create_room(client)
+    second = create_room(client)
+    ticket = first["participant_tickets"]["account_A"]
+    with client.websocket_connect(f"/v1/rooms/{second['room_id']}/signal") as socket:
+        socket.send_json({"type": "auth", "ticket": ticket})
+        with pytest.raises(Exception):
+            socket.receive_json()
