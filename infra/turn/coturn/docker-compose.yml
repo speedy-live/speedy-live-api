@@ -5,6 +5,7 @@ services:
     network_mode: host
     command:
       - --no-cli
+      - --no-tls
       - --no-tlsv1
       - --no-tlsv1_1
       - --fingerprint
@@ -15,7 +16,6 @@ services:
       - --relay-ip=${TURN_RELAY_IP:?Set TURN_RELAY_IP to the server private/interface IP}
       - --external-ip=${TURN_EXTERNAL_IP:?Set TURN_EXTERNAL_IP to the public server IP}
       - --listening-port=3478
-      - --tls-listening-port=5349
       - --min-port=49160
       - --max-port=49200
       - --no-loopback-peers
