@@ -280,8 +280,7 @@ class Default(WorkerEntrypoint):
             if namespace is None:
                 return Response("Call signaling is not configured", status=503)
             room_id = match.group(1)
-            durable_id = namespace.idFromName(room_id)
-            stub = namespace.get(durable_id)
+            stub = namespace.getByName(room_id)
             return await stub.fetch(request)
         return await asgi.fetch(app, request, self.env)
 
