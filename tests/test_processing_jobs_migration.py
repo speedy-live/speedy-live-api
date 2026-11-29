@@ -1,6 +1,8 @@
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 
 def test_processing_jobs_migration_enforces_owner_and_terminal_output_rules():
     connection = sqlite3.connect(":memory:")
@@ -12,6 +14,11 @@ def test_processing_jobs_migration_enforces_owner_and_terminal_output_rules():
         """INSERT INTO accounts
            (id,email,password_hash,password_salt,role,is_verified,is_active,created_at)
            VALUES('c1','c1@example.test','hash','salt','customer',1,1,'2026-01-01T00:00:00Z')"""
+    )
+    connection.execute(
+        """INSERT INTO accounts
+           (id,email,password_hash,password_salt,role,is_verified,is_active,created_at)
+           VALUES('c2','c2@example.test','hash','salt','customer',1,1,'2026-01-01T00:00:00Z')"""
     )
     connection.execute(
         """INSERT INTO media_assets
@@ -28,7 +35,7 @@ def test_processing_jobs_migration_enforces_owner_and_terminal_output_rules():
            (id,account_id,source_media_id,identity_id,mode,status,progress,stage,created_at,updated_at)
            VALUES('j1','c1','m1','i1','photo','queued',0,'queued','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')"""
     )
-    with __import__("pytest").raises(sqlite3.IntegrityError):
+    with pytest.raises(sqlite3.IntegrityError, match="completed"):
         connection.execute(
             """INSERT INTO processing_jobs
                (id,account_id,source_media_id,identity_id,mode,status,progress,stage,result_storage_key,
@@ -36,11 +43,11 @@ def test_processing_jobs_migration_enforces_owner_and_terminal_output_rules():
                VALUES('j2','c1','m1','i1','photo','completed',100,'done',NULL,NULL,NULL,
                       '2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')"""
         )
-    with __import__("pytest").raises(sqlite3.IntegrityError):
+    with pytest.raises(sqlite3.IntegrityError, match="job owner"):
         connection.execute(
             """INSERT INTO processing_jobs
                (id,account_id,source_media_id,identity_id,mode,status,progress,stage,created_at,updated_at)
-               VALUES('j3','other','m1','i1','photo','queued',0,'queued',
+               VALUES('j3','c2','m1','i1','photo','queued',0,'queued',
                       '2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')"""
         )
     connection.close()
