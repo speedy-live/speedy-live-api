@@ -42,3 +42,24 @@ These portrait animation candidates do not by themselves implement all five SPEE
 - AniPortrait official repository and setup: https://github.com/Zejun-Yang/AniPortrait
 - LivePortrait official repository and licensing notes: https://github.com/KlingAIResearch/LivePortrait
 - PortraitDirector CVPR 2026 paper: https://openaccess.thecvf.com/content/CVPR2026/papers/Ji_PortraitDirector_A_Hierarchical_Disentanglement_Framework_for_Controllable_and_Real-time_Facial_CVPR_2026_paper.pdf
+
+
+## Follow-up review — 29 November 2026
+
+### Viggle-Animate (new candidate; not approved)
+
+- Official model card: https://huggingface.co/Viggle/Viggle-Animate
+- The model card describes video character replacement and says its weights are a derivative of MiniMax H3; the MiniMax H3 Community License therefore applies. Apache-2.0 covers only the listed inference/example code, not the derived weights.
+- The card describes a 33B-parameter BF16 model. This is a substantial GPU-memory and hosting commitment; it is not a sensible first deployment without a measured hardware budget and a controlled benchmark.
+- The card explicitly says the model cannot verify identity or consent. SPEEDY LIVE would have to enforce consent and authorization upstream.
+- Decision: keep as a research candidate only. Obtain legal review of the complete community license and service-provider obligations, inspect every dependency and weight, and benchmark hardware cost before considering any hosted commercial use.
+
+### LivePortrait commercial path
+
+- The official repository's code license does not by itself establish commercial clearance for every model asset. The project documents non-commercial restrictions for its default InsightFace detection weights.
+- A replacement detector must be independently licensed for commercial inference, and its exact version, weights, provenance and redistribution/hosting terms must be recorded.
+- Decision: do not use a third-party mirror's license label as proof that upstream weights have been relicensed. Obtain written provenance and verify upstream terms for every file.
+
+### Current model gate
+
+No model weights have been added to this repository. No GPU endpoint is published. No customer media should be sent to the inference service. The adapter remains fail-closed until a model and all required assets pass legal, safety, quality and hardware qualification.
