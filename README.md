@@ -1,6 +1,6 @@
 # SPEEDY LIVE — Backend API
 
-This repository contains the SPEEDY LIVE backend API. **Cloudflare Workers is the API deployment platform.** The existing GitHub-to-Cloudflare production connection watches the `main` branch: commits merged or pushed to `main` trigger the existing automatic deployment. Development branches such as `owned-live-signaling` run their own GitHub checks and do not change production until their changes are merged into `main`. The repository deploy script runs `wrangler d1 migrations apply DB --remote` before `uv run pywrangler deploy`, so schema changes are applied before the Worker starts using them. The Cloudflare Workers Build deploy command must use `npm run deploy` for this ordering.
+This repository contains the SPEEDY LIVE backend API. **Cloudflare Workers is the API deployment platform.** The existing GitHub-to-Cloudflare connection watches the `main` branch. The current `wrangler.jsonc` targets the staging Worker `speedy-live-api-staging-v2` and staging D1 database `speedy-live-staging-db`; commits merged or pushed to `main` trigger the configured Worker deployment. Development branches such as `owned-live-signaling` run their own GitHub checks and do not change the main-branch Worker. Confirm the target environment before any future production deployment. The repository deploy script runs `wrangler d1 migrations apply DB --remote` before `uv run pywrangler deploy`, so schema changes are applied before the Worker starts using them. The Cloudflare Workers Build deploy command must use `npm run deploy` for this ordering.
 
 The Worker uses Cloudflare D1 and the configured storage/queue bindings. The local FastAPI/SQLite path is used for development and tests. No third-party AI transformation provider is part of the target architecture.
 
@@ -39,7 +39,7 @@ The Cloudflare Worker now contains the first authenticated call lifecycle:
 
 The `CALL_ROOMS` Durable Object binding coordinates each room with hibernatable WebSockets. D1 migrations create invitation and room records and enforce that a room can only be created for the matching accepted invitation. Hangup ends the D1 room; scheduled maintenance expires stale invitations and rooms.
 
-This is a signaling foundation, not a finished calling product. The customer website is not yet wired to these endpoints, and camera/microphone capture, ICE server configuration, TURN relay, cross-network call qualification, media transport verification, recording and playback remain outstanding. API responses deliberately report signaling availability separately from media transport readiness.
+This is a signaling foundation, not a finished calling product. A separate draft customer website PR adds gated invitation controls and a peer-to-peer WebRTC client; preview mode and the calling feature flag remain disabled. Public STUN configuration, an owned TURN relay, cross-network call qualification, media transport verification, recording and playback remain outstanding. API responses deliberately report signaling availability separately from media transport readiness.
 
 ## Important validation limits
 
@@ -85,7 +85,7 @@ Cloudflare KV is currently only a capped staging media store, not suitable as th
 
 ### Deployment boundary
 
-The authenticated customer/admin API and WebSocket signaling entrypoint are deployed through the existing Cloudflare Worker integration from `main`. The signaling coordinator uses a Cloudflare Durable Object with hibernatable WebSockets and D1-backed accepted-call room records. The separate FastAPI signaling container under `gpu-engine/live-media/` remains a standalone prototype/reference and is not the Worker runtime. Cloudflare Workers and Durable Objects do not provide GPU inference or a TURN media relay. The GPU inference service remains a separate compute component with private authenticated access. No third-party face-swap API is required; hardware capacity and lawful model assets are still required.
+The authenticated customer/admin API and WebSocket signaling entrypoint are deployed through the existing Cloudflare Worker integration from `main` (currently configured for the staging Worker). The signaling coordinator uses a Cloudflare Durable Object with hibernatable WebSockets and D1-backed accepted-call room records. The separate FastAPI signaling container under `gpu-engine/live-media/` remains a standalone prototype/reference and is not the Worker runtime. Cloudflare Workers and Durable Objects do not provide GPU inference or a TURN media relay. The GPU inference service remains a separate compute component with private authenticated access. No third-party face-swap API is required; hardware capacity and lawful model assets are still required.
 - TURN relay configuration and full ICE connectivity qualification for restrictive networks.
 - Server-side media relay/SFU, recording, playback and download.
 - Complete administrator API operations, audit trail, customer support and platform controls.
@@ -106,14 +106,14 @@ Email delivery for the local service uses its configured SMTP settings. Never co
 
 ### Cloudflare Worker
 
-The Cloudflare Worker is the deployed API runtime. Its production GitHub connection watches `main`; development branches do not deploy to production. Wrangler configuration and secrets must match the intended Cloudflare environment. Keep all credentials out of Git and frontend `VITE_*` variables.
+The Cloudflare Worker is the API runtime. The existing GitHub connection watches `main`; the current Wrangler configuration targets `speedy-live-api-staging-v2` and `speedy-live-staging-db`. Wrangler configuration and secrets must match the intended Cloudflare environment. Keep all credentials out of Git and frontend `VITE_*` variables.
 
 ## Deployment rules
 
 - Cloudflare Workers is the deployment platform for the backend API. Preserve the existing `main`-branch automatic deployment connection.
-- Do not push unfinished development work directly to `main`. Build and test on feature branches, review the pull request, then merge approved changes to `main` to trigger the existing production deployment.
-- GitHub Actions checks on feature branches are validation only; they do not deploy production.
-- The Cloudflare Durable Object signaling implementation is part of the API Worker source and will deploy with approved changes merged to `main`; it is not live on production while still on a feature branch.
+- Do not push unfinished development work directly to `main`. Build and test on feature branches, review the pull request, then merge approved changes to `main` to trigger the existing deployment to the configured Worker (currently the staging Worker).
+- GitHub Actions checks on feature branches are validation only; they do not deploy the main-branch Worker. Cloudflare preview builds may be separately enabled in the dashboard.
+- The Cloudflare Durable Object signaling implementation is part of the API Worker source and will deploy to the configured Worker after approved changes are merged to `main`; it is not on the main-branch Worker while still on a feature branch.
 - The GPU inference runtime is separate compute and is not deployed by the API Worker workflow.
 - Do not use a third-party AI transformation API or hosted inference provider.
 - Do not expose staging services to real customers.
