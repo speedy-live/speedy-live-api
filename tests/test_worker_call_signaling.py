@@ -226,7 +226,16 @@ def test_durable_object_alarm_closes_unauthenticated_connections(monkeypatch):
 def test_durable_object_queues_initial_offer_until_other_participant_joins(monkeypatch):
     worker = load_worker_module(monkeypatch)
     from datetime import datetime, timedelta, timezone
-    env = SimpleNamespace(JWT_SECRET="test-call-signing-secret-that-is-long-enough")
+
+    class FakeCallDB:
+        async def run(self, sql, params=()):
+            return {"changes": 1}
+
+    monkeypatch.setattr(worker, "D1Store", lambda binding: FakeCallDB())
+    env = SimpleNamespace(
+        JWT_SECRET="test-call-signing-secret-that-is-long-enough",
+        DB=object(),
+    )
     ctx = FakeContext()
     room_id = "f" * 32
     expires = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
