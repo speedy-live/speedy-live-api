@@ -3,7 +3,9 @@
   "name": "speedy-live-api-staging-v2",
   "main": "worker.py",
   "compatibility_date": "2026-11-28",
-  "compatibility_flags": ["python_workers"],
+  "compatibility_flags": [
+    "python_workers"
+  ],
   "vars": {
     "ALLOWED_ORIGINS": "https://speedy-live-website-staging.pages.dev,https://speedy-live-admin-staging.pages.dev",
     "EMAIL_API_URL": "https://api.resend.com/emails",
@@ -28,6 +30,10 @@
       {
         "binding": "MEDIA_DELETIONS",
         "queue": "speedy-live-media-deletions-staging"
+      },
+      {
+        "binding": "MEDIA_PROCESSING",
+        "queue": "speedy-live-processing-jobs-staging"
       }
     ],
     "consumers": [
@@ -37,11 +43,20 @@
         "max_batch_timeout": 5,
         "max_retries": 5,
         "dead_letter_queue": "speedy-live-media-deletions-dlq-staging"
+      },
+      {
+        "queue": "speedy-live-processing-jobs-staging",
+        "max_batch_size": 1,
+        "max_batch_timeout": 5,
+        "max_retries": 5,
+        "dead_letter_queue": "speedy-live-processing-jobs-dlq-staging"
       }
     ]
   },
   "triggers": {
-    "crons": ["*/5 * * * *"]
+    "crons": [
+      "*/5 * * * *"
+    ]
   },
   "observability": {
     "enabled": true
