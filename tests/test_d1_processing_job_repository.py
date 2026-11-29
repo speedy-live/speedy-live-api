@@ -44,7 +44,7 @@ async def test_create_processing_job_is_queued_and_customer_scoped():
     assert job["account_id"] == "customer-1"
     call = binding.calls[-1]
     assert call[0] == "run"
-    assert call[2][:4] == ("customer-1", "media-1", "identity-1", "photo")
+    assert call[2][1:5] == ("customer-1", "media-1", "identity-1", "photo")
 
 
 @pytest.mark.asyncio
