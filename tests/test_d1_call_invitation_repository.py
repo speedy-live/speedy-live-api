@@ -17,6 +17,16 @@ class Statement:
         self.calls.append(("run", self.sql, self.params))
         return {"success": True, "meta": {"changes": 1}}
 
+    async def first(self):
+        self.calls.append(("first", self.sql, self.params))
+        if "FROM call_rooms" in self.sql:
+            return {
+                "id": "room-1", "invitation_id": "invite-1",
+                "caller_account_id": "caller-1", "callee_account_id": "callee-2",
+                "status": "active", "expires_at": "2026-11-29T00:15:00+00:00",
+            }
+        return {"id": "row-1"}
+
     async def all(self):
         self.calls.append(("all", self.sql, self.params))
         return {"results": []}
@@ -28,6 +38,13 @@ class FakeD1:
 
     def prepare(self, sql):
         return Statement(sql, self.calls)
+
+    async def batch(self, statements):
+        self.calls.append(("batch", [(item.sql, item.params) for item in statements]))
+        return [
+            {"success": True, "meta": {"changes": 1}},
+            {"success": True, "meta": {"changes": 1}},
+        ]
 
 
 @pytest.mark.asyncio
@@ -62,16 +79,28 @@ async def test_list_is_scoped_to_authenticated_account_and_caps_limit():
 
 
 @pytest.mark.asyncio
-async def test_accept_and_reject_only_update_pending_invites_addressed_to_account():
+async def test_accept_creates_a_durable_room_in_the_same_batch():
+    binding = FakeD1()
+    room = await D1CallInvitationRepository(binding).accept("callee-2", "invite-1")
+    assert room["id"] == "room-1"
+    assert room["status"] == "active"
+    batch = binding.calls[-2]
+    assert batch[0] == "batch"
+    assert len(batch[1]) == 2
+    assert "SET status='accepted'" in batch[1][0][0]
+    assert "INSERT INTO call_rooms" in batch[1][1][0]
+    assert "callee_account_id=?" in batch[1][0][0]
+
+
+@pytest.mark.asyncio
+async def test_reject_only_updates_pending_invites_addressed_to_account():
     binding = FakeD1()
     repo = D1CallInvitationRepository(binding)
-    assert await repo.respond("callee-2", "invite-1", "accepted")
-    assert binding.calls[-1][2][0] == "accepted"
-    assert binding.calls[-1][2][2:4] == ("invite-1", "callee-2")
-    assert "callee_account_id=?" in binding.calls[-1][1]
-    assert "status='pending'" in binding.calls[-1][1]
     assert await repo.respond("callee-2", "invite-2", "rejected")
     assert binding.calls[-1][2][0] == "rejected"
+    assert binding.calls[-1][2][2:4] == ("invite-2", "callee-2")
+    assert "callee_account_id=?" in binding.calls[-1][1]
+    assert "status='pending'" in binding.calls[-1][1]
 
 
 @pytest.mark.asyncio
