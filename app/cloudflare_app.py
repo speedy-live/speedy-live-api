@@ -466,8 +466,9 @@ async def accept_call_invitation(invitation_id: str, request: Request,
         "status": "accepted",
         "room_id": room["id"],
         "room_expires_at": room["expires_at"],
-        "media_connection_available": True,
-        "message": "Invitation accepted. Retrieve your short-lived connection ticket to join the call.",
+        "signaling_available": True,
+        "media_transport_ready": False,
+        "message": "Invitation accepted and a signaling room was created. Camera/microphone and ICE/TURN media setup are still required.",
     }
 
 
