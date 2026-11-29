@@ -1,3 +1,4 @@
+import pytest
 from types import SimpleNamespace
 
 from fastapi import Depends, Request
