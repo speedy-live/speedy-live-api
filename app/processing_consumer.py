@@ -40,11 +40,7 @@ async def process_processing_message(message, env) -> bool:
 
     db = D1Store(env.DB)
     jobs = D1ProcessingJobRepository(env.DB)
-    job = await db.first(
-        """SELECT id,account_id,source_media_id,identity_id,mode,status
-           FROM processing_jobs WHERE id=?""",
-        (payload["job_id"],),
-    )
+    job = await jobs.get_for_worker(payload["job_id"])
     if not job or job["status"] in {"completed", "failed", "cancelled"}:
         message.ack()
         return True
@@ -130,6 +126,16 @@ async def process_processing_message(message, env) -> bool:
             raise RuntimeError("job_state_changed")
         message.ack()
         return True
+    except (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError, httpx.HTTPStatusError) as exc:
+        retryable = not isinstance(exc, httpx.HTTPStatusError) or exc.response.status_code == 429 or exc.response.status_code >= 500
+        attempts = int(getattr(message, "attempts", 1) or 1)
+        if retryable and attempts < 5:
+            await jobs.requeue_for_retry(job["id"])
+            message.retry(delaySeconds=min(30 * attempts, 180))
+            return False
+        await jobs.mark_failed(job["id"], "inference_service_unavailable")
+        message.ack()
+        return False
     except Exception as exc:
         error_code = str(exc) if str(exc) in {
             "engine_not_configured", "source_media_unavailable", "identity_unavailable",
