@@ -368,3 +368,54 @@ def test_accept_call_invitation_creates_room_only_when_durable_object_is_bound(m
         assert payload["media_transport_ready"] is False
     finally:
         cloudflare_app.app.dependency_overrides.pop(cloudflare_app._account_from_token, None)
+
+
+def test_turn_credentials_are_short_lived_account_bound_and_secret_is_not_returned(monkeypatch):
+    import base64
+    import hashlib
+    import hmac
+
+    monkeypatch.setattr(cloudflare_app.time, "time", lambda: 1_700_000_000)
+    secret = "turn-shared-secret-value-that-is-at-least-32-bytes"
+    env = SimpleNamespace(
+        STUN_URLS="stun:stun.example.test:3478",
+        TURN_URLS="turn:turn.example.test:3478?transport=udp,turns:turn.example.test:5349",
+        TURN_SHARED_SECRET=secret,
+        TURN_CREDENTIAL_TTL_SECONDS="600",
+    )
+    result = cloudflare_app._call_ice_servers("customer-123", env)
+    username = "1700000600:customer-123"
+    expected = base64.b64encode(
+        hmac.new(secret.encode(), username.encode(), hashlib.sha1).digest()
+    ).decode()
+    assert result["stun_configured"] is True
+    assert result["turn_configured"] is True
+    assert result["credential_ttl_seconds"] == 600
+    assert result["ice_servers"][0] == {"urls": ["stun:stun.example.test:3478"]}
+    assert result["ice_servers"][1]["username"] == username
+    assert result["ice_servers"][1]["credential"] == expected
+    assert secret not in repr(result)
+
+
+def test_turn_configuration_without_shared_secret_does_not_issue_credentials():
+    env = SimpleNamespace(
+        STUN_URLS="stun:stun.example.test:3478",
+        TURN_URLS="turn:turn.example.test:3478",
+        TURN_SHARED_SECRET="",
+    )
+    result = cloudflare_app._call_ice_servers("customer-123", env)
+    assert result["stun_configured"] is True
+    assert result["turn_configured"] is False
+    assert len(result["ice_servers"]) == 1
+
+
+def test_turn_credential_ttl_is_bounded():
+    from fastapi import HTTPException
+    env = SimpleNamespace(
+        TURN_URLS="turn:turn.example.test:3478",
+        TURN_SHARED_SECRET="turn-shared-secret-value-that-is-at-least-32-bytes",
+        TURN_CREDENTIAL_TTL_SECONDS="10",
+    )
+    with pytest.raises(HTTPException) as error:
+        cloudflare_app._call_ice_servers("customer-123", env)
+    assert error.value.status_code == 500
