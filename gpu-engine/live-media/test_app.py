@@ -1,3 +1,5 @@
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -9,6 +11,7 @@ def client(monkeypatch):
     monkeypatch.setenv("SPEEDY_LIVE_INTERNAL_TOKEN", "internal-secret-" + "x" * 40)
     monkeypatch.setenv("SPEEDY_LIVE_TICKET_SECRET", "ticket-secret-" + "y" * 40)
     monkeypatch.setenv("SPEEDY_LIVE_ROOM_TTL_SECONDS", "900")
+    monkeypatch.setenv("SPEEDY_LIVE_MAX_ACTIVE_ROOMS", "5000")
     signaling._rooms.clear()
     return TestClient(signaling.app)
 
@@ -97,3 +100,42 @@ def test_signaling_rejects_non_string_message_type(client):
         socket.send_json({"type": ["offer"], "to": "account_B", "payload": {"sdp": "x"}})
         with pytest.raises(Exception):
             socket.receive_json()
+
+
+def test_ticket_rejects_unexpected_claims(client, monkeypatch):
+    secret = signaling._secret("SPEEDY_LIVE_TICKET_SECRET")
+    malformed = signaling._sign({
+        "sub": "account_A", "room": "a" * 32, "exp": int(time.time()) + 60,
+        "nonce": "n" * 24, "admin": True,
+    }, secret)
+    with pytest.raises(ValueError):
+        signaling._verify(malformed, secret)
+
+
+def test_expired_rooms_are_purged_before_new_room(client, monkeypatch):
+    room = create_room(client)
+    signaling._rooms[room["room_id"]].expires_at = int(time.time()) - 1
+    next_room = create_room(client)
+    assert room["room_id"] not in signaling._rooms
+    assert next_room["room_id"] in signaling._rooms
+
+
+def test_active_room_capacity_is_enforced(client, monkeypatch):
+    monkeypatch.setenv("SPEEDY_LIVE_MAX_ACTIVE_ROOMS", "1")
+    create_room(client)
+    response = client.post(
+        "/internal/rooms",
+        headers={"Authorization": "Bearer " + "internal-secret-" + "x" * 40},
+        json={"participants": ["account_C", "account_D"]},
+    )
+    assert response.status_code == 503
+
+
+def test_invalid_room_capacity_configuration_fails_closed(client, monkeypatch):
+    monkeypatch.setenv("SPEEDY_LIVE_MAX_ACTIVE_ROOMS", "0")
+    response = client.post(
+        "/internal/rooms",
+        headers={"Authorization": "Bearer " + "internal-secret-" + "x" * 40},
+        json={"participants": ["account_C", "account_D"]},
+    )
+    assert response.status_code == 500
