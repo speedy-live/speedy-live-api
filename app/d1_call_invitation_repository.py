@@ -72,11 +72,11 @@ class D1CallInvitationRepository:
                 WHERE id=? AND callee_account_id=? AND status='pending' AND expires_at>?""",
              (created_at, invitation_id, account_id, created_at)),
             ("""INSERT INTO call_rooms
-                (id,invitation_id,caller_account_id,callee_account_id,status,created_at,expires_at,started_at)
-                SELECT ?,id,caller_account_id,callee_account_id,'active',?,?,?
+                (id,invitation_id,caller_account_id,callee_account_id,status,created_at,expires_at)
+                SELECT ?,id,caller_account_id,callee_account_id,'active',?,?
                 FROM call_invitations
                 WHERE id=? AND callee_account_id=? AND status='accepted' AND responded_at=?""",
-             (room_id, created_at, expires_at, created_at, invitation_id, account_id, created_at)),
+             (room_id, created_at, expires_at, invitation_id, account_id, created_at)),
         ])
         if not results or results[0]["changes"] != 1 or results[1]["changes"] != 1:
             raise ValueError("Pending call invitation not found or already answered.")
