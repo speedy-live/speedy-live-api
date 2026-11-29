@@ -408,6 +408,9 @@ async def admin_engine_status(request: Request, account=Depends(admin_account)):
         "database": "online" if d1_ok else "unavailable",
         "private_media_binding": "configured" if media_configured else "unavailable",
         "deletion_queue_binding": "configured" if queue_configured else "unavailable",
+        "processing_queue_binding": (
+            "configured" if getattr(env, "MEDIA_PROCESSING", None) else "unavailable"
+        ),
         "photorealistic_swap_engine": {
             "available": capability.available,
             "qualified": capability.qualified,
