@@ -54,6 +54,14 @@ class D1ProcessingJobRepository:
             (account_id, max(1, min(limit, 100))),
         )
 
+    async def get_for_worker(self, job_id: str):
+        """Internal queue lookup; never expose this unscoped method through customer routes."""
+        return await self.db.first(
+            """SELECT id,account_id,source_media_id,identity_id,mode,status
+               FROM processing_jobs WHERE id=?""",
+            (job_id,),
+        )
+
     async def get_result(self, account_id: str, job_id: str):
         return await self.db.first(
             """SELECT result_storage_key,result_mime_type,result_byte_size
