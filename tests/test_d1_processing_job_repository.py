@@ -106,3 +106,20 @@ async def test_failure_transition_does_not_overwrite_terminal_job():
     binding = FakeD1()
     assert await D1ProcessingJobRepository(binding).mark_failed("job-1", "engine_unavailable")
     assert "status IN ('queued','processing')" in binding.calls[-1][1]
+
+
+@pytest.mark.asyncio
+async def test_job_claim_is_atomic_and_only_claims_queued_jobs():
+    binding = FakeD1()
+    assert await D1ProcessingJobRepository(binding).mark_processing("job-1")
+    call = binding.calls[-1]
+    assert "status='processing'" in call[1]
+    assert "WHERE id=? AND status='queued'" in call[1]
+    assert call[2][-1] == "job-1"
+
+
+@pytest.mark.asyncio
+async def test_progress_update_moves_job_to_processing():
+    binding = FakeD1()
+    assert await D1ProcessingJobRepository(binding).update_progress("job-1", 20, "preparing")
+    assert "status='processing'" in binding.calls[-1][1]
