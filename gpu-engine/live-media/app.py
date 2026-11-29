@@ -1,7 +1,7 @@
 """SPEEDY LIVE owned signaling service prototype.
 
 No media is transported here. This service exchanges WebRTC signaling messages.
-Room state is process-local; see README for limitations.
+Room and one-time ticket state is process-local; see README for limitations.
 """
 from __future__ import annotations
 
@@ -56,8 +56,15 @@ def _verify(token: str, secret: bytes) -> dict[str, Any]:
         if not hmac.compare_digest(supplied, expected):
             raise ValueError("bad signature")
         payload = json.loads(_unb64(body))
-        if not isinstance(payload, dict) or int(payload["exp"]) <= int(time.time()):
+        if not isinstance(payload, dict):
+            raise ValueError("malformed")
+        expiry = payload.get("exp")
+        if not isinstance(expiry, int) or isinstance(expiry, bool) or expiry <= int(time.time()):
             raise ValueError("expired or malformed")
+        if not isinstance(payload.get("nonce"), str) or not payload["nonce"]:
+            raise ValueError("missing nonce")
+        if not isinstance(payload.get("sub"), str) or not isinstance(payload.get("room"), str):
+            raise ValueError("missing identity claims")
         return payload
     except Exception as exc:
         raise ValueError("Invalid or expired participant ticket.") from exc
@@ -69,6 +76,7 @@ class Room:
     participants: set[str]
     expires_at: int
     sockets: dict[str, WebSocket] = field(default_factory=dict)
+    consumed_ticket_nonces: set[str] = field(default_factory=set)
 
 
 class CreateRoomRequest(BaseModel):
@@ -99,14 +107,20 @@ async def health():
 
 @app.post("/internal/rooms")
 async def create_room(request: CreateRoomRequest, authorization: str | None = Header(default=None)):
-    internal_secret, ticket_secret = _configured()
+    try:
+        internal_secret, ticket_secret = _configured()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail="Signaling service is not configured.") from exc
     expected = "Bearer " + internal_secret.decode("utf-8")
     if not authorization or not hmac.compare_digest(authorization, expected):
         raise HTTPException(status_code=401, detail="Unauthorized")
     if len(set(request.participants)) != 2 or any(not ACCOUNT_ID_RE.fullmatch(p) for p in request.participants):
         raise HTTPException(status_code=422, detail="Exactly two distinct valid participant IDs are required.")
     now = int(time.time())
-    ttl = int(os.getenv("SPEEDY_LIVE_ROOM_TTL_SECONDS", "900"))
+    try:
+        ttl = int(os.getenv("SPEEDY_LIVE_ROOM_TTL_SECONDS", "900"))
+    except ValueError as exc:
+        raise HTTPException(status_code=500, detail="Room TTL configuration is invalid.") from exc
     if not 60 <= ttl <= 3600:
         raise HTTPException(status_code=500, detail="Room TTL configuration is invalid.")
     room_id = secrets.token_hex(16)
@@ -149,14 +163,19 @@ async def signal(websocket: WebSocket, room_id: str):
         if not isinstance(auth_data, dict) or set(auth_data) != {"type", "ticket"} or auth_data["type"] != "auth":
             await websocket.close(code=1008)
             return
-        claims = _verify(str(auth_data["ticket"]), ticket_secret)
-        account_id = claims.get("sub")
-        if claims.get("room") != room_id or account_id not in room.participants:
+        if not isinstance(auth_data["ticket"], str):
             await websocket.close(code=1008)
             return
-        if room.sockets.get(account_id) is not None:
+        claims = _verify(auth_data["ticket"], ticket_secret)
+        account_id = claims["sub"]
+        nonce = claims["nonce"]
+        if claims["room"] != room_id or account_id not in room.participants:
             await websocket.close(code=1008)
             return
+        if nonce in room.consumed_ticket_nonces or account_id in room.sockets:
+            await websocket.close(code=1008)
+            return
+        room.consumed_ticket_nonces.add(nonce)
         room.sockets[account_id] = websocket
         await websocket.send_json({"type": "ready", "room_id": room_id})
 
@@ -181,6 +200,9 @@ async def signal(websocket: WebSocket, room_id: str):
                 await websocket.close(code=1008)
                 break
             kind, recipient, payload = message["type"], message["to"], message["payload"]
+            if not isinstance(kind, str) or not isinstance(recipient, str):
+                await websocket.close(code=1008)
+                break
             if kind not in ALLOWED_SIGNAL_TYPES or recipient not in room.participants or recipient == account_id:
                 await websocket.close(code=1008)
                 break
