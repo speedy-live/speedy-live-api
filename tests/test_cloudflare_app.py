@@ -288,3 +288,82 @@ def test_call_invitation_routes_reject_admin_accounts(monkeypatch):
         assert response.status_code == 403
     finally:
         cloudflare_app.app.dependency_overrides.pop(cloudflare_app._account_from_token, None)
+
+
+def test_call_room_ticket_is_account_scoped_and_not_embedded_in_websocket_url(monkeypatch):
+    class RoomStore:
+        def __init__(self, binding):
+            pass
+
+        async def first(self, sql, params):
+            assert "caller_account_id=? OR callee_account_id=?" in sql
+            assert params[-2:] == ("caller-customer", "caller-customer")
+            return {
+                "id": params[0], "caller_account_id": "caller-customer",
+                "callee_account_id": "callee-customer",
+                "expires_at": "2026-11-29T23:59:00+00:00",
+            }
+
+    async def fake_auth(request: Request, credentials=Depends(cloudflare_app.bearer)):
+        return (
+            {"id": "caller-customer", "email": "caller@example.test", "role": "customer",
+             "is_verified": 1, "is_active": 1},
+            {"jti": "test-jti", "exp": 2_000_000_000},
+        )
+
+    monkeypatch.setattr(cloudflare_app, "D1Store", RoomStore)
+    monkeypatch.setattr(cloudflare_app, "_issue_call_ticket",
+                        lambda account_id, room, env: _async_value("signed-ticket"))
+    monkeypatch.setattr(ENV, "CALL_ROOMS", object(), raising=False)
+    cloudflare_app.app.dependency_overrides[cloudflare_app._account_from_token] = fake_auth
+    try:
+        response = _client().get(
+            "/calls/rooms/" + "a" * 32 + "/ticket",
+            headers={"Authorization": "Bearer customer-token"},
+        )
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["ticket"] == "signed-ticket"
+        assert payload["websocket_path"] == "/calls/rooms/" + "a" * 32 + "/signal"
+        assert "ticket=" not in payload["websocket_path"]
+        assert payload["auth_message"] == {"type": "auth", "ticket": "signed-ticket"}
+    finally:
+        cloudflare_app.app.dependency_overrides.pop(cloudflare_app._account_from_token, None)
+
+
+async def _async_value(value):
+    return value
+
+
+def test_accept_call_invitation_creates_room_only_when_durable_object_is_bound(monkeypatch):
+    class FakeInvitations:
+        def __init__(self, binding):
+            pass
+
+        async def accept(self, account_id, invitation_id):
+            assert account_id == "callee-customer"
+            assert invitation_id == "invite-accepted"
+            return {"id": "b" * 32, "expires_at": "2026-11-29T23:59:00+00:00"}
+
+    async def fake_auth(request: Request, credentials=Depends(cloudflare_app.bearer)):
+        return (
+            {"id": "callee-customer", "email": "callee@example.test", "role": "customer",
+             "is_verified": 1, "is_active": 1},
+            {"jti": "test-jti", "exp": 2_000_000_000},
+        )
+
+    monkeypatch.setattr(cloudflare_app, "D1CallInvitationRepository", FakeInvitations)
+    monkeypatch.setattr(ENV, "CALL_ROOMS", object(), raising=False)
+    cloudflare_app.app.dependency_overrides[cloudflare_app._account_from_token] = fake_auth
+    try:
+        response = _client().post(
+            "/calls/invitations/invite-accepted/accept",
+            headers={"Authorization": "Bearer customer-token"},
+        )
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["status"] == "accepted"
+        assert payload["room_id"] == "b" * 32
+        assert payload["media_connection_available"] is True
+    finally:
+        cloudflare_app.app.dependency_overrides.pop(cloudflare_app._account_from_token, None)
