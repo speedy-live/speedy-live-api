@@ -143,6 +143,12 @@ async def process_processing_message(message, env) -> bool:
             "input_too_large", "engine_mode_not_qualified", "output_too_large",
             "job_state_changed",
         } else "inference_failed"
+        attempts = int(getattr(message, "attempts", 1) or 1)
+        permanent = error_code != "inference_failed"
+        if not permanent and attempts < 5:
+            await jobs.requeue_for_retry(job["id"])
+            message.retry(delaySeconds=min(30 * attempts, 180))
+            return False
         await jobs.mark_failed(job["id"], error_code)
         message.ack()
         return False
