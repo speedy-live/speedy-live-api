@@ -157,7 +157,7 @@ jobs:
               rm -f "$output_file"
               return 0
             fi
-            if grep -Eqi 'already exists|already been created|duplicate' "$output_file"; then
+            if grep -Eqi 'already exists|already been created|already taken|duplicate' "$output_file"; then
               rm -f "$output_file"
               return 0
             fi
