@@ -88,7 +88,14 @@ def test_call_history_and_recording_consent_migrations_enforce_participants():
     )
     assert connection.execute(
         "SELECT started_at FROM call_rooms WHERE id='room-1'"
-    ).fetchone()[0] == "2026-11-29T10:00:30+00:00"
+    ).fetchone()[0] is None
+    # The Worker sets started_at only after both distinct participants authenticate.
+    connection.execute(
+        "UPDATE call_rooms SET started_at='2026-11-29T10:02:00+00:00' WHERE id='room-1'"
+    )
+    assert connection.execute(
+        "SELECT started_at FROM call_rooms WHERE id='room-1'"
+    ).fetchone()[0] == "2026-11-29T10:02:00+00:00"
     assert connection.execute(
         "SELECT COUNT(*) FROM call_recording_consents WHERE room_id='room-1' AND consented=1"
     ).fetchone()[0] == 1
