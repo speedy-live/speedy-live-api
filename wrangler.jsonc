@@ -6,6 +6,14 @@
   "compatibility_flags": [
     "python_workers"
   ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "CALL_ROOMS", "class_name": "CallRoomDurableObject" }
+    ]
+  },
+  "migrations": [
+    { "tag": "call-rooms-v1", "new_sqlite_classes": ["CallRoomDurableObject"] }
+  ],
   "vars": {
     "ALLOWED_ORIGINS": "https://speedy-live-website-staging.pages.dev,https://speedy-live-admin-staging.pages.dev",
     "EMAIL_API_URL": "https://api.resend.com/emails",
