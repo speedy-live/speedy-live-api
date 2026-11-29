@@ -427,6 +427,70 @@ def _public_asset(asset: dict) -> dict:
     }
 
 
+@app.post("/processing/jobs", status_code=202)
+async def submit_processing_job(data: dict, request: Request, account=Depends(customer_account)):
+    """Queue a job only after a real, qualified inference runtime is available."""
+    capability = await swap_engine.capability()
+    if not capability.available or not capability.qualified:
+        raise HTTPException(
+            status_code=503,
+            detail="AI processing is not available yet. Your photo has not been submitted or queued.",
+        )
+
+    media_id = str(data.get("media_id", "")).strip()
+    identity_id = str(data.get("identity_id", "")).strip()
+    mode = str(data.get("mode", "")).strip()
+    if not media_id or not identity_id or mode not in {"photo", "face", "body", "movement", "full"}:
+        raise HTTPException(status_code=422, detail="A source photo, identity and valid processing mode are required")
+
+    env = _env(request)
+    queue = getattr(env, "MEDIA_PROCESSING", None)
+    if queue is None:
+        raise HTTPException(status_code=503, detail="The private processing queue is not configured")
+
+    source = await D1MediaRepository(env.DB).get_asset(account["id"], media_id)
+    if not source or source["deleted_at"] or not source["consent_active"]:
+        raise HTTPException(status_code=404, detail="Source photo not found or processing consent is inactive")
+
+    identity = await D1Store(env.DB).first(
+        """SELECT manifest_json FROM photo_identities
+           WHERE id=? AND account_id=? AND deleted_at IS NULL""",
+        (identity_id, account["id"]),
+    )
+    if not identity:
+        raise HTTPException(status_code=404, detail="Registered identity not found")
+    try:
+        manifest = json.loads(identity["manifest_json"])
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail="Registered identity manifest is invalid") from exc
+    consent = manifest.get("consent", {})
+    allowed_modes = manifest.get("requested_modes", [])
+    if (manifest.get("owner_account_id") != account["id"]
+            or consent.get("granted") is not True
+            or consent.get("purpose") != "photorealistic-live-swap"
+            or mode not in allowed_modes):
+        raise HTTPException(status_code=403, detail="The identity does not authorize this processing request")
+
+    job = await D1ProcessingJobRepository(env.DB).create(
+        account["id"], media_id, identity_id, mode
+    )
+    try:
+        await queue.send(json.dumps({
+            "type": "processing_job",
+            "job_id": job["id"],
+            "schema_version": 1,
+        }), contentType="text")
+    except Exception as exc:
+        # Keep the durable queued record for scheduled recovery; do not claim it was dispatched.
+        if str(getattr(env, "DEBUG", "")).lower() == "true":
+            print(f"SPEEDY LIVE processing queue publish failed: {type(exc).__name__}")
+        raise HTTPException(
+            status_code=503,
+            detail="The processing request was saved but could not be dispatched. Please retry shortly.",
+        ) from exc
+    return {"job": job, "message": "Processing request accepted."}
+
+
 @app.get("/processing/jobs")
 async def list_processing_jobs(request: Request, account=Depends(customer_account)):
     """Return only processing jobs owned by the authenticated customer."""
