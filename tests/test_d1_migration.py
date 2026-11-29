@@ -77,10 +77,9 @@ def test_call_history_and_recording_consent_migrations_enforce_participants():
     )
     connection.execute(
         """INSERT INTO call_rooms
-           (id,invitation_id,caller_account_id,callee_account_id,status,created_at,expires_at,started_at)
+           (id,invitation_id,caller_account_id,callee_account_id,status,created_at,expires_at)
            VALUES('room-1','invite-1','caller-1','callee-2','active',
-                  '2026-11-29T10:00:30+00:00','2026-11-29T10:15:30+00:00',
-                  '2026-11-29T10:00:30+00:00')"""
+                  '2026-11-29T10:00:30+00:00','2026-11-29T10:15:30+00:00')"""
     )
     connection.execute(
         """INSERT INTO call_recording_consents(room_id,account_id,consented,updated_at)
