@@ -123,3 +123,24 @@ async def test_progress_update_moves_job_to_processing():
     binding = FakeD1()
     assert await D1ProcessingJobRepository(binding).update_progress("job-1", 20, "preparing")
     assert "status='processing'" in binding.calls[-1][1]
+
+
+@pytest.mark.asyncio
+async def test_transient_retry_requeues_only_processing_jobs():
+    binding = FakeD1()
+    repo = D1ProcessingJobRepository(binding)
+    assert await repo.requeue_for_retry("job-1")
+    sql = binding.calls[-1][1]
+    assert "status='queued'" in sql
+    assert "WHERE id=? AND status='processing'" in sql
+
+
+@pytest.mark.asyncio
+async def test_scheduled_recovery_queries_only_queued_jobs_and_caps_batch():
+    binding = FakeD1()
+    repo = D1ProcessingJobRepository(binding)
+    assert await repo.recover_stale_processing("2026-11-29T00:00:00+00:00") == 1
+    assert "status='processing'" in binding.calls[-1][1]
+    rows = await repo.list_queued_for_dispatch(limit=500)
+    assert rows == [{"id": "job-1"}]
+    assert binding.calls[-1][2] == (100,)
