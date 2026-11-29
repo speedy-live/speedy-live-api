@@ -26,6 +26,21 @@ The Worker uses Cloudflare D1 and the configured storage/queue bindings. The loc
 - Worker-side auth, role checks, token revocation and readiness checks.
 - GitHub Actions unit and local Worker integration workflow.
 
+## Owned call invitation and signaling foundation
+
+The Cloudflare Worker now contains the first authenticated call lifecycle:
+
+- `POST /calls/invitations` — invite a different, active, verified customer account.
+- `GET /calls/invitations` — list invitations and any accepted room ID for the authenticated customer.
+- `POST /calls/invitations/{id}/accept` — atomically accept the pending invitation and create a 15-minute D1 call-room record.
+- `POST /calls/invitations/{id}/reject` and `DELETE /calls/invitations/{id}` — reject or cancel pending invitations.
+- `GET /calls/rooms/{room_id}/ticket` — issue a room- and account-scoped, single-use 2-minute ticket.
+- `GET /calls/rooms/{room_id}/signal` with `Upgrade: websocket` — routes to the room's `CallRoomDurableObject`. The client sends the ticket in its first WebSocket message, not in the URL.
+
+The `CALL_ROOMS` Durable Object binding coordinates each room with hibernatable WebSockets. D1 migrations create invitation and room records and enforce that a room can only be created for the matching accepted invitation. Hangup ends the D1 room; scheduled maintenance expires stale invitations and rooms.
+
+This is a signaling foundation, not a finished calling product. The customer website is not yet wired to these endpoints, and camera/microphone capture, ICE server configuration, TURN relay, cross-network call qualification, media transport verification, recording and playback remain outstanding. API responses deliberately report signaling availability separately from media transport readiness.
+
 ## Important validation limits
 
 The presence of source code is not proof that the Cloudflare Worker integration works. The latest GitHub Actions run must pass, including the local D1/KV/Queue smoke test, before those bindings are treated as verified.
