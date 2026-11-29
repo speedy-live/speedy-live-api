@@ -139,3 +139,15 @@ def test_invalid_room_capacity_configuration_fails_closed(client, monkeypatch):
         json={"participants": ["account_C", "account_D"]},
     )
     assert response.status_code == 500
+
+
+def test_readiness_never_claims_production_media_readiness(client):
+    response = client.get("/ready")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ready"] is False
+    assert body["room_state"] == "process_local"
+    assert body["distributed_presence"] is False
+    assert body["media_transport"] is False
+    assert body["turn_configured"] is False
+    assert body["recording"] is False
