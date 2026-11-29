@@ -70,3 +70,36 @@ def test_service_token_accepts_configured_secret(monkeypatch):
     monkeypatch.setenv("SPEEDY_ENGINE_SERVICE_TOKEN", secret)
 
     assert main.require_service_token("Bearer " + secret) is True
+
+
+def test_health_is_public_but_internal_routes_require_auth(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("SPEEDY_ENGINE_SERVICE_TOKEN", "s" * 40)
+    client = TestClient(main.app)
+
+    health = client.get("/health")
+    ready = client.get("/ready")
+    capabilities = client.get("/v1/capabilities")
+
+    assert health.status_code == 200
+    assert health.json()["status"] == "ok"
+    assert ready.status_code == 401
+    assert capabilities.status_code == 401
+
+
+def test_internal_routes_accept_only_the_configured_bearer_token(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    secret = "s" * 40
+    monkeypatch.setenv("SPEEDY_ENGINE_SERVICE_TOKEN", secret)
+    client = TestClient(main.app)
+
+    response = client.get(
+        "/v1/capabilities",
+        headers={"Authorization": "Bearer " + secret},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["available"] is False
+    assert response.json()["qualified_modes"] == []
