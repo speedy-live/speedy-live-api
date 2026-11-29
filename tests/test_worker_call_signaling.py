@@ -77,6 +77,9 @@ class FakeStorage:
     async def put(self, key, value):
         self.values[key] = value
 
+    async def delete(self, key):
+        self.values.pop(key, None)
+
     async def deleteAlarm(self):
         self.alarm_deleted = True
 
@@ -197,3 +200,41 @@ def test_durable_object_alarm_closes_unauthenticated_connections(monkeypatch):
     durable = worker.CallRoomDurableObject(ctx, SimpleNamespace())
     asyncio.run(durable.alarm())
     assert socket.closed == (1008, "Authentication timeout")
+
+
+def test_durable_object_queues_initial_offer_until_other_participant_joins(monkeypatch):
+    worker = load_worker_module(monkeypatch)
+    from datetime import datetime, timedelta, timezone
+    env = SimpleNamespace(JWT_SECRET="test-call-signing-secret-that-is-long-enough")
+    ctx = FakeContext()
+    room_id = "f" * 32
+    expires = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
+    ctx.storage.values["room:" + room_id] = {
+        "caller_account_id": "caller", "callee_account_id": "callee",
+        "expires_at": expires,
+    }
+    caller = FakeSocket({"room_id": room_id, "authenticated": False, "message_times": []})
+    ctx.sockets = [caller]
+    durable = worker.CallRoomDurableObject(ctx, env)
+    caller_ticket = asyncio.run(_issue_call_ticket(
+        "caller", {"id": room_id, "expires_at": expires}, env
+    ))
+    callee_ticket = asyncio.run(_issue_call_ticket(
+        "callee", {"id": room_id, "expires_at": expires}, env
+    ))
+    asyncio.run(durable.webSocketMessage(
+        caller, __import__("json").dumps({"type": "auth", "ticket": caller_ticket})
+    ))
+    offer = {"type": "offer", "to": "callee", "payload": {"sdp": "early-offer"}}
+    asyncio.run(durable.webSocketMessage(caller, __import__("json").dumps(offer)))
+    assert ctx.storage.values["pending:callee"][0]["type"] == "offer"
+
+    callee = FakeSocket({"room_id": room_id, "authenticated": False, "message_times": []})
+    ctx.sockets.append(callee)
+    asyncio.run(durable.webSocketMessage(
+        callee, __import__("json").dumps({"type": "auth", "ticket": callee_ticket})
+    ))
+    delivered = [__import__("json").loads(item) for item in callee.sent]
+    assert delivered[0]["type"] == "ready"
+    assert delivered[1] == {"type": "offer", "from": "caller", "payload": {"sdp": "early-offer"}}
+    assert "pending:callee" not in ctx.storage.values
