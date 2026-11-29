@@ -62,6 +62,23 @@ class D1ProcessingJobRepository:
             (job_id,),
         )
 
+    async def recover_stale_processing(self, stale_before: str) -> int:
+        """Reset abandoned worker claims after the maximum inference request window."""
+        result = await self.db.run(
+            """UPDATE processing_jobs SET status='queued',stage='recovered',
+                      updated_at=?
+               WHERE status='processing' AND updated_at<?""",
+            (_now(), stale_before),
+        )
+        return int(result["changes"])
+
+    async def list_queued_for_dispatch(self, limit: int = 100) -> list[dict]:
+        return await self.db.all(
+            """SELECT id FROM processing_jobs WHERE status='queued'
+               ORDER BY created_at ASC LIMIT ?""",
+            (max(1, min(limit, 100)),),
+        )
+
     async def get_result(self, account_id: str, job_id: str):
         return await self.db.first(
             """SELECT result_storage_key,result_mime_type,result_byte_size
