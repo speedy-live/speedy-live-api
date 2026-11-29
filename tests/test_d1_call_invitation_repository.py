@@ -74,7 +74,7 @@ async def test_list_is_scoped_to_authenticated_account_and_caps_limit():
     await D1CallInvitationRepository(binding).list_for_account("customer-1", 500)
     assert binding.calls[0][0] == "run"
     assert binding.calls[1][0] == "all"
-    assert "caller_account_id=? OR callee_account_id=?" in binding.calls[1][1]
+    assert "i.caller_account_id=? OR i.callee_account_id=?" in binding.calls[1][1]
     assert binding.calls[1][2] == ("customer-1", "customer-1", 100)
 
 
