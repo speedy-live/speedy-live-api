@@ -430,6 +430,9 @@ def _public_asset(asset: dict) -> dict:
 @app.post("/processing/jobs", status_code=202)
 async def submit_processing_job(data: dict, request: Request, account=Depends(customer_account)):
     """Queue a job only after a real, qualified inference runtime is available."""
+    media_id = str(data.get("media_id", "")).strip()
+    identity_id = str(data.get("identity_id", "")).strip()
+    mode = str(data.get("mode", "")).strip()
     capability = await swap_engine.capability()
     if (not capability.available or not capability.qualified
             or mode not in capability.supported_modes):
@@ -438,9 +441,6 @@ async def submit_processing_job(data: dict, request: Request, account=Depends(cu
             detail="AI processing is not available yet. Your photo has not been submitted or queued.",
         )
 
-    media_id = str(data.get("media_id", "")).strip()
-    identity_id = str(data.get("identity_id", "")).strip()
-    mode = str(data.get("mode", "")).strip()
     if not media_id or not identity_id or mode not in {"photo", "face", "body", "movement", "full"}:
         raise HTTPException(status_code=422, detail="A source photo, identity and valid processing mode are required")
 
