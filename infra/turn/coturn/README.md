@@ -6,15 +6,15 @@ This is a deployment template only. It does not provision a server, DNS name, pu
 
 - A Linux server with a public IPv4 address and Docker Compose.
 - A DNS name such as `turn.your-domain.example` pointed to that server.
-- UDP and TCP 3478 open, TCP/UDP 5349 open, and UDP relay ports 49160–49200 open in the host firewall and provider firewall.
+- UDP and TCP 3478 open, and UDP relay ports 49160–49200 open in the host firewall and provider firewall. Open TCP 5349 only after configuring a valid TLS certificate and enabling the Coturn TLS listener.
 - Enough network bandwidth for concurrent video calls. Set limits and monitor egress before production use.
-- For production `turns:` use, obtain a valid TLS certificate and configure coturn certificate/private-key mounts and `--cert` / `--pkey` options. Do not use self-signed certificates for customer browsers.
+- The supplied compose file deliberately disables TLS until a valid certificate is installed. For production `turns:` use, mount the certificate and private key, add Coturn `--cert`, `--pkey` and `--tls-listening-port=5349` options, remove `--no-tls`, and open TCP 5349. Do not use self-signed certificates for customer browsers.
 
 ## Setup
 
 1. Provision the server yourself; no server or paid service is created by this repository.
 2. Copy `.env.example` to `.env` on the host. Generate a unique random `TURN_SHARED_SECRET` of at least 32 bytes. Never commit the real secret.
-3. Set `TURN_REALM`, `TURN_RELAY_IP` (the server's interface/private IP), and `TURN_EXTERNAL_IP` (the public IP).
+3. Set `TURN_REALM`, `TURN_RELAY_IP` (the server's interface/private IP), and `TURN_EXTERNAL_IP` (the public IP). If the server is behind NAT, use Coturn's `public-ip/private-ip` form for `TURN_EXTERNAL_IP`.
 4. Review the quotas, bandwidth caps and port ranges against the server capacity.
 5. Start with `docker compose up -d` and verify coturn logs and external UDP/TCP reachability.
 6. Configure the SPEEDY LIVE API Worker:
