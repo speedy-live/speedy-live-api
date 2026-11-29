@@ -100,7 +100,7 @@ class D1CallInvitationRepository:
         return await self.db.all(
             """SELECT i.id,i.caller_account_id,i.callee_account_id,i.status,
                       i.created_at,i.expires_at,i.responded_at,r.id AS room_id,
-                      r.expires_at AS room_expires_at
+                      r.expires_at AS room_expires_at,r.status AS room_status
                FROM call_invitations i
                LEFT JOIN call_rooms r ON r.invitation_id=i.id
                WHERE i.caller_account_id=? OR i.callee_account_id=?
