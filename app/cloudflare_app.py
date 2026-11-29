@@ -270,7 +270,7 @@ async def ready(request: Request):
             "status": engine_capability.status,
             "supported_modes": list(engine_capability.supported_modes),
         },
-        "live_calling": "invitation_workflow_only",
+        "live_calling": "webrtc_signaling_only" if env and getattr(env, "CALL_ROOMS", None) else "not_configured",
         "recording": "not_implemented",
     }
 
@@ -434,8 +434,9 @@ async def create_call_invitation(data: dict, request: Request, account=Depends(c
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {
         "invitation": invitation,
-        "media_connection_available": False,
-        "message": "Call invitation sent. Live media connection is not enabled yet.",
+        "signaling_service_configured": bool(getattr(env, "CALL_ROOMS", None)),
+        "media_transport_ready": False,
+        "message": "Call invitation sent. The recipient must accept before a signaling room is created.",
     }
 
 
@@ -445,7 +446,7 @@ async def list_call_invitations(request: Request, limit: int = 50,
     items = await D1CallInvitationRepository(_env(request).DB).list_for_account(
         account["id"], limit
     )
-    return {"items": items, "media_connection_available": False}
+    return {"items": items, "signaling_service_configured": bool(getattr(_env(request), "CALL_ROOMS", None))}
 
 
 @app.post("/calls/invitations/{invitation_id}/accept")
@@ -494,7 +495,8 @@ async def get_call_room_ticket(room_id: str, request: Request,
         "websocket_path": f"/calls/rooms/{room_id}/signal",
         "auth_message": {"type": "auth", "ticket": ticket},
         "expires_in": 120,
-        "media_connection_available": True,
+        "signaling_available": True,
+        "media_transport_ready": False,
     }
 
 
