@@ -106,6 +106,7 @@ class CallRoomDurableObject(DurableObject):
         if len(self.ctx.get_websockets()) >= 2:
             return Response("Call room is full", status=429)
 
+        await self.ctx.storage.put("room_id", room_id)
         await self.ctx.storage.put("room:" + room_id, {
             "caller_account_id": room["caller_account_id"],
             "callee_account_id": room["callee_account_id"],
@@ -191,7 +192,8 @@ class CallRoomDurableObject(DurableObject):
                 (socket.deserializeAttachment() or {}).get("authenticated") is True
                 for socket in sockets
             ):
-                await self.ctx.storage.deleteAlarm()
+                room_expiry_ms = int(room_expiry * 1000)
+                await self.ctx.storage.setAlarm(room_expiry_ms)
             return
 
         account_id = attachment.get("account_id")
@@ -273,6 +275,7 @@ class CallRoomDurableObject(DurableObject):
                 await self.ctx.storage.put(pending_key, pending)
 
         if kind == "hangup":
+            await self.ctx.storage.deleteAlarm()
             await self.ctx.storage.delete("pending:" + room["caller_account_id"])
             await self.ctx.storage.delete("pending:" + room["callee_account_id"])
             await D1Store(self.env.DB).run(
@@ -282,11 +285,36 @@ class CallRoomDurableObject(DurableObject):
             websocket.close(1000, "Call ended")
 
     async def alarm(self):
-        # Close unauthenticated sockets five seconds after the room handshake.
+        # First alarm closes unauthenticated handshakes; the next one expires the room.
         for websocket in self.ctx.get_websockets():
             attachment = websocket.deserializeAttachment() or {}
             if attachment.get("authenticated") is not True:
                 websocket.close(1008, "Authentication timeout")
+
+        room_id = await self.ctx.storage.get("room_id")
+        room = await self.ctx.storage.get("room:" + room_id) if room_id else None
+        if not room:
+            return
+        try:
+            expiry = int(__import__("datetime").datetime.fromisoformat(
+                room["expires_at"].replace("Z", "+00:00")
+            ).timestamp())
+        except Exception:
+            for websocket in self.ctx.get_websockets():
+                websocket.close(1011, "Invalid room expiry")
+            return
+        if expiry <= int(time.time()):
+            for websocket in self.ctx.get_websockets():
+                websocket.close(1008, "Call room expired")
+            await self.ctx.storage.delete("pending:" + room["caller_account_id"])
+            await self.ctx.storage.delete("pending:" + room["callee_account_id"])
+            await D1Store(self.env.DB).run(
+                "UPDATE call_rooms SET status='expired' WHERE id=? AND status='active'",
+                (room_id,),
+            )
+            await self.ctx.storage.deleteAlarm()
+        else:
+            await self.ctx.storage.setAlarm(expiry * 1000)
 
     async def webSocketClose(self, websocket, code, reason, was_clean):
         # The hibernation API requires the server side to complete the close handshake.
