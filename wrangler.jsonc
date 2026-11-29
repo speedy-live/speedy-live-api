@@ -5,7 +5,9 @@
   "compatibility_date": "2026-11-28",
   "compatibility_flags": ["python_workers"],
   "vars": {
-    "ALLOWED_ORIGINS": "https://speedy-live-website-staging.pages.dev,https://speedy-live-admin-staging.pages.dev"
+    "ALLOWED_ORIGINS": "https://speedy-live-website-staging.pages.dev,https://speedy-live-admin-staging.pages.dev",
+    "EMAIL_API_URL": "https://api.resend.com/emails",
+    "EMAIL_FROM": "SPEEDY LIVE <noreply@fastsms.name.ng>"
   },
   "d1_databases": [
     {
