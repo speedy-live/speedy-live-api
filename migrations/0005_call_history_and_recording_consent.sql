@@ -14,9 +14,7 @@ CREATE TABLE IF NOT EXISTS call_recording_consents (
 CREATE INDEX IF NOT EXISTS idx_call_recording_consents_room
     ON call_recording_consents(room_id, consented);
 
--- Existing accepted rooms predate the explicit lifecycle column.
-UPDATE call_rooms SET started_at=created_at WHERE started_at IS NULL;
-
+-- started_at remains NULL until both participants authenticate to the room.
 CREATE TRIGGER IF NOT EXISTS trg_call_recording_consent_participant_insert
 BEFORE INSERT ON call_recording_consents
 FOR EACH ROW
