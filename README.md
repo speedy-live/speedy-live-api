@@ -1,8 +1,8 @@
 # SPEEDY LIVE — Backend API
 
-This repository contains a self-hostable FastAPI service using SQLite and private local media storage. A legacy Cloudflare Worker adapter is retained in the source tree for reference only.
+This repository contains the SPEEDY LIVE backend API. **Cloudflare Workers is the API deployment platform.** The existing GitHub-to-Cloudflare production connection watches the `main` branch: commits merged or pushed to `main` trigger the existing automatic deployment. Development branches such as `owned-live-signaling` run their own GitHub checks and do not change production until their changes are merged into `main`.
 
-**Deployment decision: SPEEDY LIVE is not being deployed through Cloudflare.** Do not deploy this API, its AI engine, live signaling, calling or recording through Cloudflare Workers or Pages. Keep development and verification in GitHub; the eventual runtime will be hosted on infrastructure controlled by SPEEDY LIVE. No external AI transformation provider is part of the target architecture.
+The Worker uses Cloudflare D1 and the configured storage/queue bindings. The local FastAPI/SQLite path is used for development and tests. No third-party AI transformation provider is part of the target architecture.
 
 ## Implemented in source
 
@@ -17,8 +17,8 @@ This repository contains a self-hostable FastAPI service using SQLite and privat
 - Explicit per-photo consent, image validation and private local staging storage.
 - Retryable local media-deletion workflow.
 - Cloudflare Worker entrypoint and FastAPI ASGI adapter.
-- D1 account/media/deletion repository adapters and KV private media storage for capped staging photo uploads.
-- Separate Cloudflare Queue consumers for media deletion and GPU processing jobs, with scheduled recovery for pending work.
+- D1 account/media/deletion repository adapters and configured private media storage for staging photo uploads.
+- Cloudflare Queue consumers for media deletion and GPU processing jobs, with scheduled recovery for pending work.
 - Durable customer-owned processing jobs, status/progress history, cancellation and private result retrieval.
 - Consent-checked job dispatch, private HTTPS GPU capability discovery, per-mode fail-closed qualification and bounded retry handling.
 - Worker-side auth, role checks, token revocation and readiness checks.
@@ -55,7 +55,7 @@ The five product modes are `photo`, `face`, `body`, `movement` and `full`. They 
 
 ### Processing queue and GPU service connection
 
-The legacy Cloudflare Worker adapter contains two queue integrations (reference only; not the active deployment target):
+The Cloudflare Worker adapter contains two queue integrations:
 
 - `speedy-live-media-deletions-staging` for private media cleanup.
 - `speedy-live-processing-jobs-staging` for consent-checked inference requests, with a dedicated dead-letter queue.
@@ -68,7 +68,7 @@ Cloudflare KV is currently only a capped staging media store, not suitable as th
 
 ### Deployment boundary
 
-Cloudflare Worker/Pages are not GPU inference hardware. The GPU service must be deployed as a separately managed SPEEDY LIVE service, with private authenticated API access, health checks and explicit capacity limits. No third-party face-swap API is required; hardware capacity and lawful model assets are still required.
+The authenticated customer/admin API is deployed through the existing Cloudflare Worker integration from `main`. Cloudflare Workers are not GPU inference hardware. The GPU inference service and the current standalone FastAPI signaling prototype are separate compute components; they need their own runtime design and private authenticated access. The signaling prototype is not currently part of the Worker deployment and must not be described as deployed just because its source is in this repository. No third-party face-swap API is required; hardware capacity and lawful model assets are still required.
 - WebRTC signaling, live calling, recording, playback and download.
 - Complete administrator API operations, audit trail, customer support and platform controls.
 - Full security review, load testing and mobile/browser compatibility qualification.
@@ -88,13 +88,14 @@ Email delivery for the local service uses its configured SMTP settings. Never co
 
 ### Cloudflare Worker
 
-The Wrangler files and Worker-specific variables are legacy compatibility references only. They are not deployment instructions and must not be used to deploy SPEEDY LIVE through Cloudflare. The active self-hosted API uses its own environment configuration; keep all credentials out of Git and frontend `VITE_*` variables.
+The Cloudflare Worker is the deployed API runtime. Its production GitHub connection watches `main`; development branches do not deploy to production. Wrangler configuration and secrets must match the intended Cloudflare environment. Keep all credentials out of Git and frontend `VITE_*` variables.
 
-## Deployment restrictions
+## Deployment rules
 
-- **No Cloudflare deployment:** do not publish or deploy the SPEEDY LIVE API, AI engine, live signaling, calling or recording through Cloudflare Workers or Pages.
-- GitHub is the source-control and CI environment. A successful workflow verifies code/tests only; it does not mean the product is hosted or deployed.
-- The local FastAPI service, GPU inference service and live signaling service are separate self-hosted components. They require a future infrastructure decision, security review and explicit owner approval before any hosting is provisioned.
+- Cloudflare Workers is the deployment platform for the backend API. Preserve the existing `main`-branch automatic deployment connection.
+- Do not push unfinished development work directly to `main`. Build and test on feature branches, review the pull request, then merge approved changes to `main` to trigger the existing production deployment.
+- GitHub Actions checks on feature branches are validation only; they do not deploy production.
+- The GPU inference runtime and standalone live-signaling prototype are not deployed by the API Worker workflow. Their Cloudflare-compatible integration or separate compute hosting must be designed and verified before claiming they are live.
 - Do not use a third-party AI transformation API or hosted inference provider.
 - Do not expose staging services to real customers.
 - Keep credentials, tokens, private keys, customer photos, databases and model weights out of public repositories.
