@@ -26,7 +26,7 @@ jobs:
       - name: Test private GPU inference input validation
         run: |
           pip install -r gpu-engine/requirements.txt
-          PYTHONPATH=gpu-engine python -m pytest -q gpu-engine/tests
+          cd gpu-engine && python -m pytest -q tests
 
   worker-package:
     runs-on: ubuntu-latest
