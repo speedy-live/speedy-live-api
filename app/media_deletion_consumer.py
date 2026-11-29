@@ -1,6 +1,15 @@
 """Cloudflare Queue consumer logic for durable private-media deletion."""
 from .d1_media_repository import D1MediaRepository
-from .private_media_storage import private_storage
+from .cloudflare_media_storage import KVPrivateStorage
+from .private_media_storage import R2PrivateStorage
+
+
+def _storage(env_or_binding):
+    r2 = getattr(env_or_binding, "R2_MEDIA", None)
+    if r2 is not None:
+        return R2PrivateStorage(r2)
+    kv = getattr(env_or_binding, "MEDIA_KV", None)
+    return KVPrivateStorage(kv if kv is not None else env_or_binding)
 
 
 async def process_deletion_message(message, d1_binding, env) -> bool:
@@ -33,7 +42,7 @@ async def process_deletion_message(message, d1_binding, env) -> bool:
         return False
 
     repository = D1MediaRepository(d1_binding)
-    storage = private_storage(env)
+    storage = _storage(env)
     row = await repository.get_pending_deletion(media_id)
     if row is None:
         # Missing/completed jobs are idempotently acknowledged.
