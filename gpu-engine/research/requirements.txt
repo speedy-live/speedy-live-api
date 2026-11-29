@@ -1,0 +1,3 @@
+# Research-only dependency. Do not add this to the production GPU service
+# image until hardware, security, CUDA and deployment requirements are approved.
+torch==2.5.1
