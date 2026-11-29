@@ -20,6 +20,8 @@ The Worker uses Cloudflare D1 and the configured storage/queue bindings. The loc
 - D1 account/media/deletion repository adapters and configured private media storage for staging photo uploads.
 - Cloudflare Queue consumers for media deletion and GPU processing jobs, with scheduled recovery for pending work.
 - Durable customer-owned processing jobs, status/progress history, cancellation and private result retrieval.
+- Customer call invitations, accept/reject/cancel lifecycle, D1-backed call rooms and short-lived participant tickets.
+- Cloudflare Durable Object WebSocket signaling with hibernation, participant authorization, offer/answer/ICE/hangup routing and per-connection limits.
 - Consent-checked job dispatch, private HTTPS GPU capability discovery, per-mode fail-closed qualification and bounded retry handling.
 - Worker-side auth, role checks, token revocation and readiness checks.
 - GitHub Actions unit and local Worker integration workflow.
@@ -68,8 +70,9 @@ Cloudflare KV is currently only a capped staging media store, not suitable as th
 
 ### Deployment boundary
 
-The authenticated customer/admin API is deployed through the existing Cloudflare Worker integration from `main`. Cloudflare Workers are not GPU inference hardware. The GPU inference service and the current standalone FastAPI signaling prototype are separate compute components; they need their own runtime design and private authenticated access. The signaling prototype is not currently part of the Worker deployment and must not be described as deployed just because its source is in this repository. No third-party face-swap API is required; hardware capacity and lawful model assets are still required.
-- WebRTC signaling, live calling, recording, playback and download.
+The authenticated customer/admin API and WebSocket signaling entrypoint are deployed through the existing Cloudflare Worker integration from `main`. The signaling coordinator uses a Cloudflare Durable Object with hibernatable WebSockets and D1-backed accepted-call room records. The separate FastAPI signaling container under `gpu-engine/live-media/` remains a standalone prototype/reference and is not the Worker runtime. Cloudflare Workers and Durable Objects do not provide GPU inference or a TURN media relay. The GPU inference service remains a separate compute component with private authenticated access. No third-party face-swap API is required; hardware capacity and lawful model assets are still required.
+- TURN relay configuration and full ICE connectivity qualification for restrictive networks.
+- Server-side media relay/SFU, recording, playback and download.
 - Complete administrator API operations, audit trail, customer support and platform controls.
 - Full security review, load testing and mobile/browser compatibility qualification.
 
@@ -95,7 +98,8 @@ The Cloudflare Worker is the deployed API runtime. Its production GitHub connect
 - Cloudflare Workers is the deployment platform for the backend API. Preserve the existing `main`-branch automatic deployment connection.
 - Do not push unfinished development work directly to `main`. Build and test on feature branches, review the pull request, then merge approved changes to `main` to trigger the existing production deployment.
 - GitHub Actions checks on feature branches are validation only; they do not deploy production.
-- The GPU inference runtime and standalone live-signaling prototype are not deployed by the API Worker workflow. Their Cloudflare-compatible integration or separate compute hosting must be designed and verified before claiming they are live.
+- The Cloudflare Durable Object signaling implementation is part of the API Worker source and will deploy with approved changes merged to `main`; it is not live on production while still on a feature branch.
+- The GPU inference runtime is separate compute and is not deployed by the API Worker workflow.
 - Do not use a third-party AI transformation API or hosted inference provider.
 - Do not expose staging services to real customers.
 - Keep credentials, tokens, private keys, customer photos, databases and model weights out of public repositories.
