@@ -5,6 +5,8 @@ D1/KV/Queue bindings from ASGI scope env; no binding is stored globally.
 Email registration remains disabled until an email HTTP service is configured.
 """
 import base64
+import hashlib
+import hmac
 import json
 import re
 import secrets
@@ -100,6 +102,50 @@ def _secret(env) -> bytes:
     if not secret or len(str(secret)) < 32:
         raise HTTPException(status_code=503, detail="Authentication secret is not configured")
     return str(secret).encode()
+
+
+def _call_ice_servers(account_id: str, env) -> dict:
+    """Return public STUN URLs and short-lived TURN REST credentials, never the shared secret."""
+    def csv_values(name: str) -> list[str]:
+        raw = getattr(env, name, "")
+        return [item.strip() for item in str(raw or "").split(",") if item.strip()]
+
+    stun_urls = csv_values("STUN_URLS")
+    turn_urls = csv_values("TURN_URLS")
+    ice_servers = []
+    if stun_urls:
+        ice_servers.append({"urls": stun_urls})
+
+    turn_configured = False
+    shared_secret = str(getattr(env, "TURN_SHARED_SECRET", "") or "")
+    if turn_urls and len(shared_secret.encode("utf-8")) >= 32:
+        try:
+            ttl = int(getattr(env, "TURN_CREDENTIAL_TTL_SECONDS", 600))
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=500, detail="TURN credential TTL configuration is invalid") from exc
+        if not 60 <= ttl <= 3600:
+            raise HTTPException(status_code=500, detail="TURN credential TTL must be between 60 and 3600 seconds")
+        expires = int(time.time()) + ttl
+        username = f"{expires}:{account_id}"
+        digest = hmac.new(
+            shared_secret.encode("utf-8"),
+            username.encode("utf-8"),
+            hashlib.sha1,
+        ).digest()
+        credential = base64.b64encode(digest).decode("ascii")
+        ice_servers.append({
+            "urls": turn_urls,
+            "username": username,
+            "credential": credential,
+        })
+        turn_configured = True
+
+    return {
+        "ice_servers": ice_servers,
+        "stun_configured": bool(stun_urls),
+        "turn_configured": turn_configured,
+        "credential_ttl_seconds": ttl if turn_configured else None,
+    }
 
 
 async def _issue_call_ticket(account_id: str, room: dict, env) -> str:
@@ -470,6 +516,12 @@ async def accept_call_invitation(invitation_id: str, request: Request,
         "media_transport_ready": False,
         "message": "Invitation accepted and a signaling room was created. Camera/microphone and ICE/TURN media setup are still required.",
     }
+
+
+@app.get("/calls/ice-config")
+async def get_call_ice_config(request: Request, account=Depends(customer_account)):
+    """Return ICE server URLs and short-lived TURN credentials for this customer."""
+    return _call_ice_servers(account["id"], _env(request))
 
 
 @app.get("/calls/rooms/{room_id}/ticket")
