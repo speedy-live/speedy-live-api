@@ -105,6 +105,19 @@ jobs:
           python -c "import json; d=json.load(open('/tmp/worker-ready.json')); assert d['d1_configured'] and d['d1_query_ok'] and d['kv_media_configured'] and not d['email_configured'] and d['web_crypto_ok']"
           echo "Worker health and binding readiness checks passed."
 
+  gpu-container:
+    needs: [test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build private GPU service container (no publish)
+        run: docker build --pull -t speedy-live-gpu-engine:ci ./gpu-engine
+      - name: Verify container image metadata
+        run: |
+          docker image inspect speedy-live-gpu-engine:ci --format '{{.Config.User}}'
+          test "$(docker image inspect speedy-live-gpu-engine:ci --format '{{.Config.User}}')" = "engine:engine"
+
   deploy-staging:
     needs: [test, worker-package]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
