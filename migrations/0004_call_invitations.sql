@@ -19,3 +19,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_call_invitation_pending_pair
       CASE WHEN caller_account_id < callee_account_id THEN caller_account_id ELSE callee_account_id END,
       CASE WHEN caller_account_id < callee_account_id THEN callee_account_id ELSE caller_account_id END
     ) WHERE status='pending';
+
+-- A room exists only after the callee accepts an invitation. Signaling sockets
+-- are coordinated by the Cloudflare Durable Object named with this room ID.
+CREATE TABLE IF NOT EXISTS call_rooms (
+    id TEXT PRIMARY KEY,
+    invitation_id TEXT NOT NULL UNIQUE REFERENCES call_invitations(id) ON DELETE CASCADE,
+    caller_account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    callee_account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    status TEXT NOT NULL CHECK(status IN ('active','ended','expired')),
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    CHECK(caller_account_id <> callee_account_id)
+);
+CREATE INDEX IF NOT EXISTS idx_call_rooms_expiry
+    ON call_rooms(status, expires_at);
