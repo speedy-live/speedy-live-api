@@ -1,0 +1,46 @@
+import sqlite3
+from pathlib import Path
+
+
+def test_processing_jobs_migration_enforces_owner_and_terminal_output_rules():
+    connection = sqlite3.connect(":memory:")
+    connection.execute("PRAGMA foreign_keys = ON")
+    for name in ("0001_initial.sql", "0002_photo_identities.sql", "0003_processing_jobs.sql"):
+        connection.executescript((Path("migrations") / name).read_text())
+
+    connection.execute(
+        """INSERT INTO accounts
+           (id,email,password_hash,password_salt,role,is_verified,is_active,created_at)
+           VALUES('c1','c1@example.test','hash','salt','customer',1,1,'2026-01-01T00:00:00Z')"""
+    )
+    connection.execute(
+        """INSERT INTO media_assets
+           (id,account_id,storage_key,original_filename,mime_type,byte_size,sha256,created_at)
+           VALUES('m1','c1','private/m1','photo.png','image/png',100,?,?)""",
+        ("a" * 64, "2026-01-01T00:00:00Z"),
+    )
+    connection.execute(
+        """INSERT INTO photo_identities(id,account_id,manifest_json,consent_version,created_at)
+           VALUES('i1','c1','{}','v1','2026-01-01T00:00:00Z')"""
+    )
+    connection.execute(
+        """INSERT INTO processing_jobs
+           (id,account_id,source_media_id,identity_id,mode,status,progress,stage,created_at,updated_at)
+           VALUES('j1','c1','m1','i1','photo','queued',0,'queued','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')"""
+    )
+    with __import__("pytest").raises(sqlite3.IntegrityError):
+        connection.execute(
+            """INSERT INTO processing_jobs
+               (id,account_id,source_media_id,identity_id,mode,status,progress,stage,result_storage_key,
+                result_mime_type,result_byte_size,created_at,updated_at)
+               VALUES('j2','c1','m1','i1','photo','completed',100,'done',NULL,NULL,NULL,
+                      '2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')"""
+        )
+    with __import__("pytest").raises(sqlite3.IntegrityError):
+        connection.execute(
+            """INSERT INTO processing_jobs
+               (id,account_id,source_media_id,identity_id,mode,status,progress,stage,created_at,updated_at)
+               VALUES('j3','other','m1','i1','photo','queued',0,'queued',
+                      '2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')"""
+        )
+    connection.close()
