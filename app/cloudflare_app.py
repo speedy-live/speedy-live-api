@@ -260,8 +260,26 @@ async def register(data: dict, request: Request):
     if not all(getattr(env, name, None) for name in ("EMAIL_API_URL", "EMAIL_API_KEY", "EMAIL_FROM")):
         raise HTTPException(status_code=503, detail="Email verification delivery is not configured yet")
     store = D1AccountStore(env.DB)
-    if await store.get_by_email(email):
-        return {"message": "If registration can proceed, a verification email will be sent."}
+    existing = await store.get_by_email(email)
+    if existing:
+        # A previous registration may have succeeded while the user never
+        # received the verification message. Re-send only for the same
+        # active, unverified customer after proving password ownership.
+        generic = {"message": "If this account needs verification, a new email will be sent."}
+        if (existing["is_active"] and existing["role"] == "customer"
+                and not existing["is_verified"]
+                and await store.verify_password(existing, password)
+                and await store.allow_verification_resend(existing["id"])):
+            try:
+                token = await store.issue_email_token(existing["id"])
+                await send_verification_email(env, email, token)
+            except Exception as exc:
+                await store.clear_email_tokens(existing["id"])
+                raise HTTPException(
+                    status_code=503,
+                    detail="Email delivery is temporarily unavailable; please try again.",
+                ) from exc
+        return generic
     account = await store.create(email, password, role="customer")
     try:
         token = await store.issue_email_token(account["id"])
