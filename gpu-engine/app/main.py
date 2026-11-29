@@ -4,6 +4,7 @@ import os
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.responses import Response
 from .adapter import MODES, adapter
+from .image_input import InvalidInferenceImage, validate_inference_image
 
 app = FastAPI(title="SPEEDY LIVE GPU Engine", version="0.1.0")
 MAX_IMAGE_BYTES = 12 * 1024 * 1024
@@ -65,16 +66,32 @@ async def inference(
     status = await adapter.status()
     if not status.loaded or mode not in status.qualified_modes:
         raise HTTPException(status_code=503, detail="This mode has no installed, qualified inference model")
-    if source.content_type not in ALLOWED_TYPES or identity.content_type not in ALLOWED_TYPES:
-        raise HTTPException(status_code=415, detail="Only JPEG, PNG and WebP images are accepted")
-    source_bytes = await source.read(MAX_IMAGE_BYTES + 1)
-    identity_bytes = await identity.read(MAX_IMAGE_BYTES + 1)
-    if not source_bytes or not identity_bytes or len(source_bytes) > MAX_IMAGE_BYTES or len(identity_bytes) > MAX_IMAGE_BYTES:
-        raise HTTPException(status_code=413, detail="Each input image must be between 1 byte and 12 MiB")
+    inputs = []
     try:
-        output = await adapter.infer(mode=mode, source=source_bytes, identity=identity_bytes)
+        for upload in (source, identity):
+            content_type = (upload.content_type or "").lower().split(";", 1)[0].strip()
+            if content_type not in ALLOWED_TYPES:
+                raise HTTPException(status_code=415, detail="Only JPEG, PNG and WebP images are accepted")
+            data = await upload.read(MAX_IMAGE_BYTES + 1)
+            if not data or len(data) > MAX_IMAGE_BYTES:
+                raise HTTPException(status_code=413, detail="Each input image must be between 1 byte and 12 MiB")
+            try:
+                validate_inference_image(data, content_type)
+            except InvalidInferenceImage as exc:
+                raise HTTPException(status_code=415, detail=str(exc)) from exc
+            inputs.append(data)
+    finally:
+        await source.close()
+        await identity.close()
+
+    try:
+        output = await adapter.infer(mode=mode, source=inputs[0], identity=inputs[1])
     except Exception:
         raise HTTPException(status_code=502, detail="Inference failed; no output was produced") from None
     if not output or len(output) > MAX_IMAGE_BYTES:
         raise HTTPException(status_code=502, detail="Inference returned an invalid output")
-    return Response(content=output, media_type="image/png", headers={"Cache-Control": "no-store"})
+    try:
+        validate_inference_image(output, "image/png")
+    except InvalidInferenceImage:
+        raise HTTPException(status_code=502, detail="Inference returned an invalid image") from None
+    return Response(content=output, media_type="image/png", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
