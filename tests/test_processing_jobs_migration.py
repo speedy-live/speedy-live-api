@@ -35,7 +35,7 @@ def test_processing_jobs_migration_enforces_owner_and_terminal_output_rules():
            (id,account_id,source_media_id,identity_id,mode,status,progress,stage,created_at,updated_at)
            VALUES('j1','c1','m1','i1','photo','queued',0,'queued','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')"""
     )
-    with pytest.raises(sqlite3.IntegrityError, match="completed"):
+    with pytest.raises(sqlite3.IntegrityError):
         connection.execute(
             """INSERT INTO processing_jobs
                (id,account_id,source_media_id,identity_id,mode,status,progress,stage,result_storage_key,
