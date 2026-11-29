@@ -84,7 +84,11 @@ The API discovers GPU capability only through the authenticated internal endpoin
 
 Cloudflare KV is currently only a capped staging media store, not suitable as the final high-volume video/object-storage layer. Move customer media and generated outputs to private R2 object storage before broad customer workloads. Video jobs, streaming frames and live sessions are not enabled by this image-job pipeline.
 
-### Deployment boundary
+### Cross-network calling release gate
+
+Before enabling customer calls, complete [`docs/live-calling-cross-network-test-plan.md`](docs/live-calling-cross-network-test-plan.md) on real devices and networks. A passing GitHub build does not prove NAT traversal or media quality.
+
+## Deployment boundary
 
 The authenticated customer/admin API and WebSocket signaling entrypoint are deployed through the existing Cloudflare Worker integration from `main` (currently configured for the staging Worker). The signaling coordinator uses a Cloudflare Durable Object with hibernatable WebSockets and D1-backed accepted-call room records. The separate FastAPI signaling container under `gpu-engine/live-media/` remains a standalone prototype/reference and is not the Worker runtime. Cloudflare Workers and Durable Objects do not provide GPU inference or a TURN media relay. The GPU inference service remains a separate compute component with private authenticated access. No third-party face-swap API is required; hardware capacity and lawful model assets are still required.
 - TURN relay configuration and full ICE connectivity qualification for restrictive networks.
