@@ -29,12 +29,14 @@ async def health():
 @app.get("/ready")
 async def ready(_auth: bool = Depends(require_service_token)):
     status = await adapter.status()
+    qualified = tuple(mode for mode in status.qualified_modes if mode in MODES)
+    ready = bool(status.loaded and qualified and status.model_name and status.model_version)
     return {
-        "ready": status.loaded and bool(status.qualified_modes),
-        "status": "qualified" if status.loaded and status.qualified_modes else "foundation_only",
+        "ready": ready,
+        "status": "qualified" if ready else "foundation_only",
         "model_name": status.model_name,
         "model_version": status.model_version,
-        "qualified_modes": list(status.qualified_modes),
+        "qualified_modes": list(qualified),
         "reason": status.reason,
     }
 
