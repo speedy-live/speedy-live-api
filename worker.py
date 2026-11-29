@@ -194,6 +194,12 @@ class CallRoomDurableObject(DurableObject):
             ):
                 room_expiry_ms = int(room_expiry * 1000)
                 await self.ctx.storage.setAlarm(room_expiry_ms)
+                # Record the actual media-session start only after both distinct
+                # participants have authenticated to the same accepted room.
+                await D1Store(self.env.DB).run(
+                    "UPDATE call_rooms SET started_at=COALESCE(started_at,?) WHERE id=? AND status='active'",
+                    (datetime.now(timezone.utc).isoformat(), room_id),
+                )
             return
 
         account_id = attachment.get("account_id")
