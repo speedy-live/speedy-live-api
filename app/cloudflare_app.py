@@ -554,7 +554,7 @@ async def admin_engine_status(request: Request, account=Depends(admin_account)):
             "planned_modes": list(capability.planned_modes),
             "reason": capability.reason,
         },
-        "live_calling": "not_implemented",
+        "live_calling": "webrtc_signaling_only" if getattr(env, "CALL_ROOMS", None) else "not_configured",
         "recording": "not_implemented",
     }
 
