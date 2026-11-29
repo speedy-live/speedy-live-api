@@ -19,6 +19,7 @@ from .cloudflare_d1 import D1Store
 from .cloudflare_media_storage import KVPrivateStorage
 from .d1_account_store import D1AccountStore
 from .d1_media_repository import D1MediaRepository
+from .d1_processing_job_repository import D1ProcessingJobRepository
 from .cloudflare_email import send_verification_email
 from .media_validation import validate_image
 from .config import MAX_UPLOAD_BYTES
@@ -424,6 +425,56 @@ def _public_asset(asset: dict) -> dict:
         "sha256": asset["sha256"], "created_at": asset["created_at"],
         "deleted_at": asset["deleted_at"], "consent_active": bool(asset["consent_active"]),
     }
+
+
+@app.get("/processing/jobs")
+async def list_processing_jobs(request: Request, account=Depends(customer_account)):
+    """Return only processing jobs owned by the authenticated customer."""
+    repository = D1ProcessingJobRepository(_env(request).DB)
+    return {"items": await repository.list(account["id"], limit=100)}
+
+
+@app.get("/processing/jobs/{job_id}")
+async def get_processing_job(job_id: str, request: Request, account=Depends(customer_account)):
+    job = await D1ProcessingJobRepository(_env(request).DB).get(account["id"], job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Processing job not found")
+    return job
+
+
+@app.delete("/processing/jobs/{job_id}")
+async def cancel_processing_job(job_id: str, request: Request, account=Depends(customer_account)):
+    repository = D1ProcessingJobRepository(_env(request).DB)
+    if await repository.cancel(account["id"], job_id):
+        return {"message": "Processing cancellation requested.", "job_id": job_id}
+    job = await repository.get(account["id"], job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Processing job not found")
+    raise HTTPException(status_code=409, detail="This processing job can no longer be cancelled")
+
+
+@app.get("/processing/jobs/{job_id}/result")
+async def get_processing_result(job_id: str, request: Request, account=Depends(customer_account)):
+    env = _env(request)
+    result = await D1ProcessingJobRepository(env.DB).get_result(account["id"], job_id)
+    if not result:
+        job = await D1ProcessingJobRepository(env.DB).get(account["id"], job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Processing job not found")
+        raise HTTPException(status_code=409, detail="The processing result is not ready")
+    try:
+        data = await KVPrivateStorage(_media_binding(env)).get(result["result_storage_key"])
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Processing result is no longer available") from exc
+    return Response(
+        content=data,
+        media_type=result["result_mime_type"],
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": 'attachment; filename="speedy-live-result"',
+        },
+    )
 
 
 @app.post("/media", status_code=201)
