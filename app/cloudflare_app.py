@@ -7,8 +7,10 @@ Email registration remains disabled until an email HTTP service is configured.
 import base64
 import json
 import re
+import secrets
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import PurePath
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -98,6 +100,24 @@ def _secret(env) -> bytes:
     if not secret or len(str(secret)) < 32:
         raise HTTPException(status_code=503, detail="Authentication secret is not configured")
     return str(secret).encode()
+
+
+async def _issue_call_ticket(account_id: str, room: dict, env) -> str:
+    """Mint a short-lived, room- and account-scoped WebSocket ticket."""
+    now = int(time.time())
+    room_expiry = int(datetime.fromisoformat(room["expires_at"]).timestamp())
+    expiry = min(now + 120, room_expiry)
+    if expiry <= now:
+        raise HTTPException(status_code=410, detail="Call room has expired")
+    key = await hmac_sha256(_secret(env), b"speedy-live-call-ticket-v1")
+    payload = _b64(json.dumps({
+        "sub": account_id,
+        "room": room["id"],
+        "exp": expiry,
+        "nonce": secrets.token_urlsafe(18),
+    }, separators=(",", ":"), sort_keys=True).encode())
+    signature = _b64(await hmac_sha256(key, payload.encode()))
+    return payload + "." + signature
 
 
 async def _issue_token(account: dict, env) -> str:
@@ -431,16 +451,43 @@ async def list_call_invitations(request: Request, limit: int = 50,
 @app.post("/calls/invitations/{invitation_id}/accept")
 async def accept_call_invitation(invitation_id: str, request: Request,
                                  account=Depends(customer_account)):
-    changed = await D1CallInvitationRepository(_env(request).DB).respond(
-        account["id"], invitation_id, "accepted"
-    )
-    if not changed:
-        raise HTTPException(status_code=404, detail="Pending call invitation not found")
+    try:
+        room = await D1CallInvitationRepository(_env(request).DB).accept(
+            account["id"], invitation_id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="Pending call invitation not found") from exc
     return {
         "invitation_id": invitation_id,
         "status": "accepted",
+        "room_id": room["id"],
+        "room_expires_at": room["expires_at"],
         "media_connection_available": False,
-        "message": "Invitation accepted. Live media connection is not enabled yet.",
+        "message": "Invitation accepted. The secure signaling connection is being prepared.",
+    }
+
+
+@app.get("/calls/rooms/{room_id}/ticket")
+async def get_call_room_ticket(room_id: str, request: Request,
+                               account=Depends(customer_account)):
+    """Issue a fresh short-lived ticket only to a participant in an active room."""
+    now = datetime.now(timezone.utc).isoformat()
+    room = await D1Store(_env(request).DB).first(
+        """SELECT id,caller_account_id,callee_account_id,expires_at
+           FROM call_rooms
+           WHERE id=? AND status='active' AND expires_at>?
+             AND (caller_account_id=? OR callee_account_id=?)""",
+        (room_id, now, account["id"], account["id"]),
+    )
+    if not room:
+        raise HTTPException(status_code=404, detail="Active call room not found")
+    ticket = await _issue_call_ticket(account["id"], room, _env(request))
+    return {
+        "room_id": room_id,
+        "ticket": ticket,
+        "websocket_path": f"/calls/rooms/{room_id}/signal?ticket={ticket}",
+        "expires_in": 120,
+        "media_connection_available": False,
     }
 
 
