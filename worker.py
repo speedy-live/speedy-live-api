@@ -4,7 +4,7 @@ import json
 import re
 import time
 from datetime import datetime, timedelta, timezone
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlparse
 
 from js import WebSocketPair
 from workers import DurableObject, Response, WorkerEntrypoint, asgi
@@ -82,12 +82,6 @@ class CallRoomDurableObject(DurableObject):
         if not match:
             return Response("Invalid call room", status=404)
         room_id = match.group(1)
-        query = parse_qs(parsed.query)
-        ticket_values = query.get("ticket", [])
-        claims = await _verify_call_ticket(ticket_values[0] if len(ticket_values) == 1 else None, self.env)
-        if not claims or claims["room"] != room_id:
-            return Response("Invalid or expired call ticket", status=401)
-
         origin = request.headers.get("Origin")
         allowed_origins = {
             value.strip()
@@ -104,21 +98,9 @@ class CallRoomDurableObject(DurableObject):
                WHERE id=? AND status='active' AND expires_at>?""",
             (room_id, now),
         )
-        if not room or claims["sub"] not in (
-            room["caller_account_id"], room["callee_account_id"]
-        ):
+        if not room:
             return Response("Active call room not found", status=404)
 
-        nonce_key = "used-ticket:" + claims["nonce"]
-        if await self.ctx.storage.get(nonce_key):
-            return Response("Call ticket has already been used", status=401)
-
-        for existing in self.ctx.get_websockets():
-            attachment = existing.deserializeAttachment() or {}
-            if attachment.get("account_id") == claims["sub"]:
-                return Response("This participant is already connected", status=409)
-
-        await self.ctx.storage.put(nonce_key, True)
         await self.ctx.storage.put("room:" + room_id, {
             "caller_account_id": room["caller_account_id"],
             "callee_account_id": room["callee_account_id"],
@@ -128,18 +110,17 @@ class CallRoomDurableObject(DurableObject):
         client, server = WebSocketPair.new().object_values()
         self.ctx.acceptWebSocket(server)
         server.serializeAttachment({
-            "account_id": claims["sub"],
             "room_id": room_id,
+            "authenticated": False,
             "message_times": [],
         })
-        server.send(json.dumps({"type": "ready", "room_id": room_id}))
+        server.send(json.dumps({"type": "auth_required"}))
         return Response(None, status=101, web_socket=client)
 
     async def webSocketMessage(self, websocket, message):
         attachment = websocket.deserializeAttachment() or {}
-        account_id = attachment.get("account_id")
         room_id = attachment.get("room_id")
-        if not account_id or not room_id or not isinstance(message, str):
+        if not room_id or not isinstance(message, str):
             websocket.close(1008, "Invalid signaling connection")
             return
         if len(message.encode("utf-8")) > MAX_SIGNAL_FRAME_BYTES:
@@ -149,6 +130,45 @@ class CallRoomDurableObject(DurableObject):
         room = await self.ctx.storage.get("room:" + room_id)
         if not room:
             websocket.close(1008, "Call room unavailable")
+            return
+
+        if attachment.get("authenticated") is not True:
+            try:
+                auth_data = json.loads(message)
+            except ValueError:
+                websocket.close(1008, "Authentication required")
+                return
+            if (not isinstance(auth_data, dict) or set(auth_data) != {"type", "ticket"}
+                    or auth_data.get("type") != "auth"):
+                websocket.close(1008, "Authentication required")
+                return
+            claims = await _verify_call_ticket(auth_data.get("ticket"), self.env)
+            participants = {room["caller_account_id"], room["callee_account_id"]}
+            if not claims or claims["room"] != room_id or claims["sub"] not in participants:
+                websocket.close(1008, "Invalid or expired call ticket")
+                return
+            nonce_key = "used-ticket:" + claims["nonce"]
+            if await self.ctx.storage.get(nonce_key):
+                websocket.close(1008, "Call ticket already used")
+                return
+            for existing in self.ctx.get_websockets():
+                if existing is websocket:
+                    continue
+                existing_state = existing.deserializeAttachment() or {}
+                if existing_state.get("authenticated") is True and existing_state.get("account_id") == claims["sub"]:
+                    websocket.close(1008, "Participant already connected")
+                    return
+            await self.ctx.storage.put(nonce_key, True)
+            attachment["account_id"] = claims["sub"]
+            attachment["authenticated"] = True
+            attachment["message_times"] = []
+            websocket.serializeAttachment(attachment)
+            websocket.send(json.dumps({"type": "ready", "room_id": room_id}))
+            return
+
+        account_id = attachment.get("account_id")
+        if not account_id:
+            websocket.close(1008, "Invalid signaling connection")
             return
         now = int(time.time())
         try:
