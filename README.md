@@ -21,7 +21,9 @@ Neither path is production-ready. The Worker source is not deployed to Cloudflar
 - Retryable local media-deletion workflow.
 - Cloudflare Worker entrypoint and FastAPI ASGI adapter.
 - D1 account/media/deletion repository adapters and KV private media storage for capped staging photo uploads.
-- Queue consumer and scheduled recovery for pending media deletion.
+- Separate Cloudflare Queue consumers for media deletion and GPU processing jobs, with scheduled recovery for pending work.
+- Durable customer-owned processing jobs, status/progress history, cancellation and private result retrieval.
+- Consent-checked job dispatch, private HTTPS GPU capability discovery, per-mode fail-closed qualification and bounded retry handling.
 - Worker-side auth, role checks, token revocation and readiness checks.
 - GitHub Actions unit and local Worker integration workflow.
 
@@ -37,7 +39,7 @@ The current Worker smoke test covers customer/admin login, role separation, D1 m
 - Password reset, MFA, refresh tokens and comprehensive rate limiting.
 - Durable email outbox, delivery retries and provider monitoring.
 - Malware scanning, storage quotas and automated retention/deletion policy.
-- Photo-to-human animation inference, qualified models/weights, GPU scheduling and processing jobs.
+- Actual photo-to-human animation inference and qualified model weights. The queue/orchestration boundary is implemented, but no inference model is currently approved or installed.
 
 ## SPEEDY LIVE owned inference engine
 
@@ -53,6 +55,19 @@ The five product modes are `photo`, `face`, `body`, `movement` and `full`. They 
 - Exercise cancellation, timeouts, backpressure, worker restart and failed-job cleanup.
 - Pass privacy, authorization, retention and security tests. Do not log raw frames or expose another customer’s media.
 - Enable each mode independently only after its own quality and performance thresholds pass.
+
+### Processing queue and GPU service connection
+
+The Cloudflare Worker now uses two separate queues:
+
+- `speedy-live-media-deletions-staging` for private media cleanup.
+- `speedy-live-processing-jobs-staging` for consent-checked inference requests, with a dedicated dead-letter queue.
+
+The processing consumer claims jobs atomically, rechecks customer ownership and consent, loads the customer's source and identity images from private staging storage, and calls the separately hosted GPU service over HTTPS. It stores validated output privately and exposes downloads only through the account-scoped API. Transient network/service failures are retried; a scheduled recovery task republishes undispatched queued jobs and recovers abandoned processing claims.
+
+The API discovers GPU capability only through the authenticated internal endpoint `GET /v1/capabilities`. Configure `ENGINE_BASE_URL` as a private HTTPS endpoint and `ENGINE_SERVICE_TOKEN` as a Cloudflare Worker secret; use the same high-entropy token in the private GPU service environment as `SPEEDY_ENGINE_SERVICE_TOKEN`. Do not expose the GPU service to browsers or commit the token. The GPU adapter still defaults to unavailable, so processing submission returns 503 until a real model is installed and qualified.
+
+Cloudflare KV is currently only a capped staging media store, not suitable as the final high-volume video/object-storage layer. Move customer media and generated outputs to private R2 object storage before broad customer workloads. Video jobs, streaming frames and live sessions are not enabled by this image-job pipeline.
 
 ### Deployment boundary
 
