@@ -1,9 +1,9 @@
 """Cloudflare Queue consumer logic for durable private-media deletion."""
 from .d1_media_repository import D1MediaRepository
-from .cloudflare_media_storage import KVPrivateStorage
+from .private_media_storage import private_storage
 
 
-async def process_deletion_message(message, d1_binding, kv_binding) -> bool:
+async def process_deletion_message(message, d1_binding, env) -> bool:
     """Return True only after deletion is confirmed or already completed."""
     body = message.body
     # Convert JavaScript proxies before checking their Python type. A JS string
@@ -33,7 +33,7 @@ async def process_deletion_message(message, d1_binding, kv_binding) -> bool:
         return False
 
     repository = D1MediaRepository(d1_binding)
-    storage = KVPrivateStorage(kv_binding)
+    storage = private_storage(env)
     row = await repository.get_pending_deletion(media_id)
     if row is None:
         # Missing/completed jobs are idempotently acknowledged.
