@@ -5,10 +5,19 @@ import uuid
 import httpx
 
 from .cloudflare_d1 import D1Store
-from .private_media_storage import private_storage
+from .cloudflare_media_storage import KVPrivateStorage
+from .private_media_storage import R2PrivateStorage
 from .d1_media_repository import D1MediaRepository
 from .d1_processing_job_repository import D1ProcessingJobRepository
 from .media_validation import validate_image
+
+def _storage(env):
+    r2 = getattr(env, "R2_MEDIA", None)
+    if r2 is not None:
+        return R2PrivateStorage(r2)
+    kv = getattr(env, "MEDIA_KV", None)
+    return KVPrivateStorage(kv if kv is not None else env)
+
 
 VALID_MODES = {"photo", "face", "body", "movement", "full"}
 MAX_INPUT_BYTES = 12 * 1024 * 1024
@@ -85,7 +94,7 @@ async def process_processing_message(message, env) -> bool:
         )
         if not identity_asset or identity_asset["deleted_at"] or not identity_asset["consent_active"]:
             raise RuntimeError("identity_photo_unavailable")
-        storage = private_storage(env)
+        storage = _storage(env)
         source_bytes = await storage.get(source["storage_key"])
         identity_bytes = await storage.get(identity_asset["storage_key"])
         if len(source_bytes) > MAX_INPUT_BYTES or len(identity_bytes) > MAX_INPUT_BYTES:
