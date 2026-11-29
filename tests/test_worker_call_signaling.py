@@ -231,7 +231,7 @@ def test_durable_object_queues_initial_offer_until_other_participant_joins(monke
     ))
     offer = {"type": "offer", "to": "callee", "payload": {"sdp": "early-offer"}}
     asyncio.run(durable.webSocketMessage(caller, __import__("json").dumps(offer)))
-    assert ctx.storage.values["pending:callee"][0]["type"] == "offer"
+    assert ctx.storage.values["pending:" + room_id + ":callee"][0]["type"] == "offer"
 
     callee = FakeSocket({"room_id": room_id, "authenticated": False, "message_times": []})
     ctx.sockets.append(callee)
@@ -241,4 +241,4 @@ def test_durable_object_queues_initial_offer_until_other_participant_joins(monke
     delivered = [__import__("json").loads(item) for item in callee.sent]
     assert delivered[0]["type"] == "ready"
     assert delivered[1] == {"type": "offer", "from": "caller", "payload": {"sdp": "early-offer"}}
-    assert "pending:callee" not in ctx.storage.values
+    assert "pending:" + room_id + ":callee" not in ctx.storage.values
