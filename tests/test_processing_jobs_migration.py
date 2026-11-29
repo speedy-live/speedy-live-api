@@ -84,4 +84,17 @@ def test_call_invitation_migration_enforces_distinct_accounts_and_pending_pair_u
                (id,caller_account_id,callee_account_id,status,created_at,expires_at)
                VALUES('invite-3','caller','caller','pending','2026-01-01T00:00:00Z','2026-01-01T00:01:00Z')"""
         )
+    connection.execute(
+        """INSERT INTO call_rooms
+           (id,invitation_id,caller_account_id,callee_account_id,status,created_at,expires_at)
+           VALUES('room-1','invite-1','caller','callee','active',
+                  '2026-01-01T00:00:00Z','2026-01-01T00:15:00Z')"""
+    )
+    with pytest.raises(sqlite3.IntegrityError):
+        connection.execute(
+            """INSERT INTO call_rooms
+               (id,invitation_id,caller_account_id,callee_account_id,status,created_at,expires_at)
+               VALUES('room-2','invite-1','caller','callee','active',
+                      '2026-01-01T00:00:00Z','2026-01-01T00:15:00Z')"""
+        )
     connection.close()
