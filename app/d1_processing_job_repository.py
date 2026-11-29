@@ -92,6 +92,17 @@ class D1ProcessingJobRepository:
         )
         return result["changes"] == 1
 
+    async def requeue_for_retry(self, job_id: str) -> bool:
+        """Return a transiently failed attempt to queued so a queue retry can claim it."""
+        now = _now()
+        result = await self.db.run(
+            """UPDATE processing_jobs SET status='queued',stage='retry_wait',
+                      updated_at=?
+               WHERE id=? AND status='processing'""",
+            (now, job_id),
+        )
+        return result["changes"] == 1
+
     async def update_progress(self, job_id: str, progress: int, stage: str) -> bool:
         if not 0 <= progress < 100:
             raise ValueError("Non-terminal progress must be between 0 and 99")
