@@ -64,3 +64,136 @@ def test_call_ticket_rejects_tampering_and_an_unconfigured_secret(monkeypatch):
     tampered = body + "." + ("A" * len(signature))
     assert asyncio.run(worker._verify_call_ticket(tampered, env)) is None
     assert asyncio.run(worker._verify_call_ticket(ticket, SimpleNamespace())) is None
+
+
+class FakeStorage:
+    def __init__(self):
+        self.values = {}
+        self.alarm_deleted = False
+
+    async def get(self, key):
+        return self.values.get(key)
+
+    async def put(self, key, value):
+        self.values[key] = value
+
+    async def deleteAlarm(self):
+        self.alarm_deleted = True
+
+
+class FakeSocket:
+    def __init__(self, attachment):
+        self.attachment = dict(attachment)
+        self.sent = []
+        self.closed = None
+
+    def deserializeAttachment(self):
+        return dict(self.attachment)
+
+    def serializeAttachment(self, value):
+        self.attachment = dict(value)
+
+    def send(self, value):
+        self.sent.append(value)
+
+    def close(self, code=1000, reason=""):
+        self.closed = (code, reason)
+
+
+class FakeContext:
+    def __init__(self):
+        self.storage = FakeStorage()
+        self.sockets = []
+
+    def get_websockets(self):
+        return self.sockets
+
+
+def test_durable_object_authenticates_both_participants_and_relays_offer(monkeypatch):
+    worker = load_worker_module(monkeypatch)
+    from datetime import datetime, timedelta, timezone
+    env = SimpleNamespace(JWT_SECRET="test-call-signing-secret-that-is-long-enough")
+    ctx = FakeContext()
+    room_id = "c" * 32
+    expires = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
+    ctx.storage.values["room:" + room_id] = {
+        "caller_account_id": "caller",
+        "callee_account_id": "callee",
+        "expires_at": expires,
+    }
+    caller = FakeSocket({"room_id": room_id, "authenticated": False, "message_times": []})
+    callee = FakeSocket({"room_id": room_id, "authenticated": False, "message_times": []})
+    ctx.sockets = [caller, callee]
+    durable = worker.CallRoomDurableObject(ctx, env)
+    caller_ticket = asyncio.run(_issue_call_ticket(
+        "caller", {"id": room_id, "expires_at": expires}, env
+    ))
+    callee_ticket = asyncio.run(_issue_call_ticket(
+        "callee", {"id": room_id, "expires_at": expires}, env
+    ))
+
+    asyncio.run(durable.webSocketMessage(
+        caller, __import__("json").dumps({"type": "auth", "ticket": caller_ticket})
+    ))
+    asyncio.run(durable.webSocketMessage(
+        callee, __import__("json").dumps({"type": "auth", "ticket": callee_ticket})
+    ))
+    assert caller.attachment["authenticated"] is True
+    assert callee.attachment["authenticated"] is True
+    assert ctx.storage.alarm_deleted is True
+
+    offer = {"type": "offer", "to": "callee", "payload": {"sdp": "offer-sdp"}}
+    asyncio.run(durable.webSocketMessage(caller, __import__("json").dumps(offer)))
+    delivered = __import__("json").loads(callee.sent[-1])
+    assert delivered == {
+        "type": "offer", "from": "caller", "payload": {"sdp": "offer-sdp"}
+    }
+
+
+def test_durable_object_rejects_intruder_and_reused_ticket(monkeypatch):
+    worker = load_worker_module(monkeypatch)
+    from datetime import datetime, timedelta, timezone
+    env = SimpleNamespace(JWT_SECRET="test-call-signing-secret-that-is-long-enough")
+    ctx = FakeContext()
+    room_id = "d" * 32
+    expires = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
+    ctx.storage.values["room:" + room_id] = {
+        "caller_account_id": "caller", "callee_account_id": "callee",
+        "expires_at": expires,
+    }
+    durable = worker.CallRoomDurableObject(ctx, env)
+    intruder = FakeSocket({"room_id": room_id, "authenticated": False})
+    ctx.sockets = [intruder]
+    intruder_ticket = asyncio.run(_issue_call_ticket(
+        "intruder", {"id": room_id, "expires_at": expires}, env
+    ))
+    asyncio.run(durable.webSocketMessage(
+        intruder, __import__("json").dumps({"type": "auth", "ticket": intruder_ticket})
+    ))
+    assert intruder.closed[0] == 1008
+
+    replay_ticket = asyncio.run(_issue_call_ticket(
+        "caller", {"id": room_id, "expires_at": expires}, env
+    ))
+    first = FakeSocket({"room_id": room_id, "authenticated": False})
+    ctx.sockets = [first]
+    asyncio.run(durable.webSocketMessage(
+        first, __import__("json").dumps({"type": "auth", "ticket": replay_ticket})
+    ))
+    ctx.sockets = []
+    replay = FakeSocket({"room_id": room_id, "authenticated": False})
+    ctx.sockets = [replay]
+    asyncio.run(durable.webSocketMessage(
+        replay, __import__("json").dumps({"type": "auth", "ticket": replay_ticket})
+    ))
+    assert replay.closed[0] == 1008
+
+
+def test_durable_object_alarm_closes_unauthenticated_connections(monkeypatch):
+    worker = load_worker_module(monkeypatch)
+    ctx = FakeContext()
+    socket = FakeSocket({"room_id": "e" * 32, "authenticated": False})
+    ctx.sockets = [socket]
+    durable = worker.CallRoomDurableObject(ctx, SimpleNamespace())
+    asyncio.run(durable.alarm())
+    assert socket.closed == (1008, "Authentication timeout")
