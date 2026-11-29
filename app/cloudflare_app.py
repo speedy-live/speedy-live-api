@@ -27,6 +27,18 @@ from .engine.runtime import swap_engine
 from .engine.contract import IdentityManifest, IdentityPhoto, SwapMode, validate_identity_manifest
 
 app = FastAPI(title="SPEEDY LIVE API", version="0.3.0-cloudflare")
+
+@app.get("/")
+async def api_root():
+    """Human-readable service landing endpoint; health/readiness remain separate checks."""
+    return {
+        "service": "SPEEDY LIVE API",
+        "status": "online",
+        "environment": "staging",
+        "health": "/health",
+        "readiness": "/ready",
+        "engine_capabilities": "/engine/capabilities",
+    }
 bearer = HTTPBearer(auto_error=False)
 CONSENT_VERSION = "photo-processing-v1"
 CONSENT_PURPOSE = (
