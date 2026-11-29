@@ -22,6 +22,8 @@ DELETION_QUEUE = "speedy-live-media-deletions-staging"
 ROOM_ID_RE = re.compile(r"^[a-f0-9]{32}$")
 MAX_SIGNAL_FRAME_BYTES = 64 * 1024
 MAX_SIGNAL_MESSAGES_PER_MINUTE = 120
+MAX_PENDING_SIGNAL_MESSAGES = 32
+MAX_PENDING_SIGNAL_BYTES = 256 * 1024
 ALLOWED_SIGNAL_TYPES = {"offer", "answer", "ice", "hangup"}
 
 
@@ -178,6 +180,12 @@ class CallRoomDurableObject(DurableObject):
             attachment["message_times"] = []
             websocket.serializeAttachment(attachment)
             websocket.send(json.dumps({"type": "ready", "room_id": room_id}))
+            pending_key = "pending:" + claims["sub"]
+            pending_messages = await self.ctx.storage.get(pending_key) or []
+            if pending_messages:
+                await self.ctx.storage.delete(pending_key)
+                for pending_message in pending_messages:
+                    websocket.send(json.dumps(pending_message))
             sockets = self.ctx.get_websockets()
             if sockets and all(
                 (socket.deserializeAttachment() or {}).get("authenticated") is True
@@ -233,21 +241,40 @@ class CallRoomDurableObject(DurableObject):
             websocket.close(1009, "Signaling payload too large")
             return
 
+        outgoing = {"type": kind, "from": account_id, "payload": payload}
+        peer_socket = None
         for peer in self.ctx.get_websockets():
             peer_state = peer.deserializeAttachment() or {}
-            if peer_state.get("account_id") == recipient and peer_state.get("room_id") == room_id:
-                try:
-                    peer.send(json.dumps({
-                        "type": kind,
-                        "from": account_id,
-                        "payload": payload,
-                    }))
-                    if kind == "hangup":
-                        peer.close(1000, "Call ended")
-                except Exception:
-                    pass
+            if (peer_state.get("authenticated") is True
+                    and peer_state.get("account_id") == recipient
+                    and peer_state.get("room_id") == room_id):
+                peer_socket = peer
                 break
+
+        if peer_socket is not None:
+            try:
+                peer_socket.send(json.dumps(outgoing))
+                if kind == "hangup":
+                    peer_socket.close(1000, "Call ended")
+            except Exception:
+                pass
+        elif kind != "hangup":
+            # The first participant may join before the second. Persist bounded
+            # offer/answer/ICE messages so the initial SDP offer is not lost.
+            pending_key = "pending:" + recipient
+            pending = await self.ctx.storage.get(pending_key) or []
+            encoded = json.dumps(outgoing)
+            pending_size = sum(len(json.dumps(item).encode("utf-8")) for item in pending)
+            if (len(pending) >= MAX_PENDING_SIGNAL_MESSAGES
+                    or pending_size + len(encoded.encode("utf-8")) > MAX_PENDING_SIGNAL_BYTES):
+                websocket.send(json.dumps({"type": "error", "code": "peer_offline_queue_full"}))
+            else:
+                pending.append(outgoing)
+                await self.ctx.storage.put(pending_key, pending)
+
         if kind == "hangup":
+            await self.ctx.storage.delete("pending:" + room["caller_account_id"])
+            await self.ctx.storage.delete("pending:" + room["callee_account_id"])
             await D1Store(self.env.DB).run(
                 "UPDATE call_rooms SET status='ended' WHERE id=? AND status='active'",
                 (room_id,),
