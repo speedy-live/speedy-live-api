@@ -58,3 +58,20 @@ before replacement to avoid leaving a partially written checkpoint.
 These controls improve auditability but do not guarantee bit-identical results
 across different GPU models, drivers, or PyTorch builds. The sidecar and
 checkpoint remain research artifacts, not model approval.
+
+
+## Synthetic model performance benchmark
+
+Run the diagnostic generator benchmark on the self-operated GPU host:
+
+```sh
+python benchmark_model.py --device auto --size 256 --batch-size 1 \
+  --warmup 5 --iterations 30 --output /secure/benchmark-report.json
+```
+
+Optionally supply a research checkpoint with `--checkpoint`. The benchmark
+uses generated random tensors only; it does not load customer photographs or
+measure identity quality. It reports latency percentiles, frame throughput,
+and peak CUDA allocation when available. Random-initialization results are
+diagnostic only, and even a trained research checkpoint remains unqualified
+until a separate consented, held-out quality and reliability evaluation passes.
