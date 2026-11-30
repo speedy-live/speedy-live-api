@@ -31,15 +31,14 @@ class IdentityImageDataset(Dataset):
             self.rows = list(reader)
         if not self.rows:
             raise ValueError("Identity manifest contains no records.")
-        self.identity_to_label = {identity: index for index, identity in enumerate(
-            sorted({row["identity_id"] for row in self.rows if row["identity_id"]}))}
-        if len(self.identity_to_label) < 2:
-            raise ValueError("At least two distinct identities are required.")
-        self.labels = []
         for row in self.rows:
             if not all(row.get(key) for key in REQUIRED):
                 raise ValueError("Every image requires identity, consent and license IDs.")
-            self.labels.append(self.identity_to_label[row["identity_id"]])
+        self.identity_to_label = {identity: index for index, identity in enumerate(
+            sorted({row["identity_id"] for row in self.rows}))}
+        if len(self.identity_to_label) < 2:
+            raise ValueError("At least two distinct identities are required.")
+        self.labels = [self.identity_to_label[row["identity_id"]] for row in self.rows]
         self.by_identity = defaultdict(list)
         for index, label in enumerate(self.labels):
             self.by_identity[label].append(index)
