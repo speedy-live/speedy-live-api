@@ -420,3 +420,46 @@ def test_turn_credential_ttl_is_bounded():
     with pytest.raises(HTTPException) as error:
         cloudflare_app._call_ice_servers("customer-123", env)
     assert error.value.status_code == 500
+
+
+def test_admin_processing_summary_is_aggregated_and_never_exposes_customer_rows(monkeypatch):
+    class ProcessingStats:
+        async def all(self, sql, params=()):
+            assert "GROUP BY status,mode" in sql
+            return [
+                {"status": "queued", "mode": "photo", "count": 2},
+                {"status": "processing", "mode": "face", "count": 1},
+                {"status": "completed", "mode": "photo", "count": 4},
+                {"status": "failed", "mode": "full", "count": 1},
+            ]
+
+    monkeypatch.setattr(cloudflare_app, "D1Store", lambda binding: ProcessingStats())
+
+    async def fake_auth(request: Request, credentials=Depends(cloudflare_app.bearer)):
+        return (
+            {
+                "id": "admin-1", "email": "admin@example.test", "role": "admin",
+                "is_verified": 1, "is_active": 1,
+            },
+            {"jti": "test-jti", "exp": 2_000_000_000},
+        )
+
+    cloudflare_app.app.dependency_overrides[cloudflare_app._account_from_token] = fake_auth
+    try:
+        response = _client().get(
+            "/admin/processing/summary",
+            headers={"Authorization": "Bearer admin-token"},
+        )
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["total"] == 8
+        assert payload["by_status"] == {
+            "queued": 2, "processing": 1, "completed": 4, "failed": 1, "cancelled": 0,
+        }
+        assert payload["by_mode"] == {
+            "photo": 6, "face": 1, "body": 0, "movement": 0, "full": 1,
+        }
+        assert "customer_id" not in payload
+        assert "media_id" not in payload
+    finally:
+        cloudflare_app.app.dependency_overrides.pop(cloudflare_app._account_from_token, None)
