@@ -658,6 +658,44 @@ async def cancel_call_invitation(invitation_id: str, request: Request,
     return {"invitation_id": invitation_id, "status": "cancelled"}
 
 
+@app.get("/admin/processing/summary")
+async def admin_processing_summary(request: Request, account=Depends(admin_account)):
+    """Privacy-safe processing queue totals; never returns customer or media identifiers."""
+    env = _env(request)
+    try:
+        rows = await D1Store(env.DB).all(
+            """SELECT status,mode,COUNT(*) AS count
+               FROM processing_jobs
+               GROUP BY status,mode"""
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Processing job statistics are unavailable; apply the processing migrations first.",
+        ) from exc
+
+    statuses = {name: 0 for name in ("queued", "processing", "completed", "failed", "cancelled")}
+    modes = {name: 0 for name in ("photo", "face", "body", "movement", "full")}
+    for row in rows:
+        status = row.get("status")
+        mode = row.get("mode")
+        count = max(0, int(row.get("count", 0)))
+        if status in statuses:
+            statuses[status] += count
+        if mode in modes:
+            modes[mode] += count
+
+    return {
+        "total": sum(statuses.values()),
+        "by_status": statuses,
+        "by_mode": modes,
+        "processing_queue_binding": (
+            "configured" if getattr(env, "MEDIA_PROCESSING", None) else "unavailable"
+        ),
+        "model_inference": "qualified" if (await get_engine_capability(env)).qualified else "not_qualified",
+    }
+
+
 @app.get("/admin/engine/status")
 async def admin_engine_status(request: Request, account=Depends(admin_account)):
     """Protected operational snapshot; never reports an uninstalled model as ready."""
