@@ -49,6 +49,10 @@ def main():
 
     torch.manual_seed(args.seed)
     random.seed(args.seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(args.seed)
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     transform = transforms.Compose([
         transforms.Resize((256, 256)),
@@ -60,7 +64,8 @@ def main():
     # training consent and a current commercially approved license record.
     verify_registry(args.provenance, dataset.rows)
     train_indices, validation_indices = identity_split(dataset, 0.2, args.seed)
-    train_loader = DataLoader(Subset(dataset, train_indices), batch_size=args.batch_size, shuffle=True)
+    loader_generator = torch.Generator().manual_seed(args.seed)
+    train_loader = DataLoader(Subset(dataset, train_indices), batch_size=args.batch_size, shuffle=True, generator=loader_generator)
     validation_loader = DataLoader(Subset(dataset, validation_indices), batch_size=args.batch_size)
 
     model = ConditionalImageGenerator().to(device)
@@ -92,15 +97,44 @@ def main():
 
     output = Path(args.output).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
-    torch.save({
+    checkpoint = {
         "model_state_dict": model.cpu().state_dict(),
         "architecture": "SPEEDY LIVE ConditionalImageGenerator",
         "architecture_version": 1,
         "seed": args.seed,
+        "training_config": {
+            "epochs": args.epochs,
+            "batch_size": args.batch_size,
+            "learning_rate": args.learning_rate,
+            "validation_fraction": 0.2,
+            "device": str(device),
+            "torch_version": torch.__version__,
+        },
+        "split_counts": {"train": len(train_indices), "validation": len(validation_indices)},
         "history": history,
         "dataset_manifest_sha256": hashlib.sha256(Path(args.manifest).read_bytes()).hexdigest(),
         "warning": "Research checkpoint only; not qualified for customer inference.",
-    }, output)
+    }
+    temporary = output.with_suffix(output.suffix + ".tmp")
+    torch.save(checkpoint, temporary)
+    temporary.replace(output)
+    checkpoint_hash = hashlib.sha256(output.read_bytes()).hexdigest()
+    metadata = {
+        "checkpoint": output.name,
+        "checkpoint_sha256": checkpoint_hash,
+        "architecture": checkpoint["architecture"],
+        "architecture_version": checkpoint["architecture_version"],
+        "dataset_manifest_sha256": checkpoint["dataset_manifest_sha256"],
+        "training_config": checkpoint["training_config"],
+        "split_counts": checkpoint["split_counts"],
+        "warning": checkpoint["warning"],
+    }
+    metadata_path = output.with_suffix(output.suffix + ".json")
+    metadata_tmp = metadata_path.with_suffix(metadata_path.suffix + ".tmp")
+    metadata_tmp.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+    metadata_tmp.replace(metadata_path)
+    print(json.dumps({"checkpoint": str(output), "checkpoint_sha256": checkpoint_hash,
+                      "metadata": str(metadata_path), "status": "research_only"}))
 
 
 if __name__ == "__main__":
