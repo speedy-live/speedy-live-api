@@ -43,9 +43,11 @@ def load_worker_module(monkeypatch):
 def test_call_ticket_signature_is_shared_between_api_and_durable_object(monkeypatch):
     worker = load_worker_module(monkeypatch)
     env = SimpleNamespace(JWT_SECRET="test-call-signing-secret-that-is-long-enough")
+    from datetime import datetime, timedelta, timezone
+
     room = {
         "id": "a" * 32,
-        "expires_at": "2026-11-30T00:00:00+00:00",
+        "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat(),
     }
     ticket = asyncio.run(_issue_call_ticket("customer-123", room, env))
     claims = asyncio.run(worker._verify_call_ticket(ticket, env))
@@ -58,7 +60,12 @@ def test_call_ticket_signature_is_shared_between_api_and_durable_object(monkeypa
 def test_call_ticket_rejects_tampering_and_an_unconfigured_secret(monkeypatch):
     worker = load_worker_module(monkeypatch)
     env = SimpleNamespace(JWT_SECRET="test-call-signing-secret-that-is-long-enough")
-    room = {"id": "b" * 32, "expires_at": "2026-11-30T00:00:00+00:00"}
+    from datetime import datetime, timedelta, timezone
+
+    room = {
+        "id": "b" * 32,
+        "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat(),
+    }
     ticket = asyncio.run(_issue_call_ticket("customer-456", room, env))
     body, signature = ticket.split(".", 1)
     tampered = body + "." + ("A" * len(signature))
