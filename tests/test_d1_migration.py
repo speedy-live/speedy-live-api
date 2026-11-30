@@ -1,4 +1,6 @@
 import sqlite3
+
+import pytest
 from pathlib import Path
 
 
@@ -42,4 +44,71 @@ def test_initial_migration_creates_auth_media_and_deletion_schema():
     connection.commit()
     assert connection.execute("SELECT COUNT(*) FROM media_assets").fetchone()[0] == 0
     assert connection.execute("SELECT COUNT(*) FROM media_consent_events").fetchone()[0] == 0
+    connection.close()
+
+
+def test_call_history_and_recording_consent_migrations_enforce_participants():
+    connection = sqlite3.connect(":memory:")
+    connection.execute("PRAGMA foreign_keys = ON")
+    for migration in [
+        "0001_initial.sql",
+        "0004_call_invitations.sql",
+        "0005_call_history_and_recording_consent.sql",
+    ]:
+        connection.executescript(Path("migrations", migration).read_text())
+
+    for account_id, email in [
+        ("caller-1", "caller@example.test"),
+        ("callee-2", "callee@example.test"),
+        ("outsider-3", "outsider@example.test"),
+    ]:
+        connection.execute(
+            """INSERT INTO accounts
+               (id,email,password_hash,password_salt,role,is_verified,is_active,created_at)
+               VALUES(?,?, 'hash','salt','customer',1,1,'2026-01-01T00:00:00+00:00')""",
+            (account_id, email),
+        )
+    connection.execute(
+        """INSERT INTO call_invitations
+           (id,caller_account_id,callee_account_id,status,created_at,expires_at,responded_at)
+           VALUES('invite-1','caller-1','callee-2','accepted',
+                  '2026-11-29T10:00:00+00:00','2026-11-29T10:01:00+00:00',
+                  '2026-11-29T10:00:30+00:00')"""
+    )
+    connection.execute(
+        """INSERT INTO call_rooms
+           (id,invitation_id,caller_account_id,callee_account_id,status,created_at,expires_at)
+           VALUES('room-1','invite-1','caller-1','callee-2','active',
+                  '2026-11-29T10:00:30+00:00','2026-11-29T10:15:30+00:00')"""
+    )
+    connection.execute(
+        """INSERT INTO call_recording_consents(room_id,account_id,consented,updated_at)
+           VALUES('room-1','caller-1',1,'2026-11-29T10:01:00+00:00')"""
+    )
+    assert connection.execute(
+        "SELECT started_at FROM call_rooms WHERE id='room-1'"
+    ).fetchone()[0] is None
+    # The Worker sets started_at only after both distinct participants authenticate.
+    connection.execute(
+        "UPDATE call_rooms SET started_at='2026-11-29T10:02:00+00:00' WHERE id='room-1'"
+    )
+    assert connection.execute(
+        "SELECT started_at FROM call_rooms WHERE id='room-1'"
+    ).fetchone()[0] == "2026-11-29T10:02:00+00:00"
+    assert connection.execute(
+        "SELECT COUNT(*) FROM call_recording_consents WHERE room_id='room-1' AND consented=1"
+    ).fetchone()[0] == 1
+
+    connection.execute(
+        "UPDATE call_rooms SET status='ended',ended_at='2026-11-29T10:05:00+00:00' WHERE id='room-1'"
+    )
+    assert connection.execute(
+        "SELECT ended_at FROM call_rooms WHERE id='room-1'"
+    ).fetchone()[0] == "2026-11-29T10:05:00+00:00"
+
+    with pytest.raises(sqlite3.IntegrityError, match="recording consent must belong to a call participant"):
+        connection.execute(
+            """INSERT INTO call_recording_consents(room_id,account_id,consented,updated_at)
+               VALUES('room-1','outsider-3',1,'2026-11-29T10:01:00+00:00')"""
+        )
     connection.close()

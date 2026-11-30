@@ -1,0 +1,29 @@
+services:
+  turn:
+    image: coturn/coturn:4.6.3
+    restart: unless-stopped
+    network_mode: host
+    command:
+      - --no-cli
+      - --no-tls
+      - --no-tlsv1
+      - --no-tlsv1_1
+      - --fingerprint
+      - --use-auth-secret
+      - --static-auth-secret=${TURN_SHARED_SECRET:?Set TURN_SHARED_SECRET in the host environment}
+      - --realm=${TURN_REALM:?Set TURN_REALM to your TURN DNS name}
+      - --listening-ip=0.0.0.0
+      - --relay-ip=${TURN_RELAY_IP:?Set TURN_RELAY_IP to the server private/interface IP}
+      - --external-ip=${TURN_EXTERNAL_IP:?Set TURN_EXTERNAL_IP to the public server IP}
+      - --listening-port=3478
+      - --min-port=49160
+      - --max-port=49200
+      - --no-loopback-peers
+      - --no-multicast-peers
+      - --stale-nonce=600
+      - --max-bps=10000000
+      - --total-quota=200
+      - --user-quota=4
+      - --log-file=stdout
+      - --simple-log
+    stop_grace_period: 30s

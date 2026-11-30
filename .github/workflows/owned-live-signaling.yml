@@ -1,0 +1,33 @@
+name: Owned live signaling checks
+on:
+  push:
+    branches: [owned-live-signaling]
+  pull_request:
+    branches: [main]
+    paths:
+      - "gpu-engine/live-media/**"
+      - ".github/workflows/owned-live-signaling.yml"
+permissions:
+  contents: read
+jobs:
+  signaling-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install isolated signaling dependencies
+        working-directory: gpu-engine/live-media
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Compile signaling service
+        working-directory: gpu-engine/live-media
+        run: python -m compileall -q app.py test_app.py
+      - name: Run signaling security tests
+        working-directory: gpu-engine/live-media
+        run: python -m pytest -q
+      - name: Build non-root signaling container (no publish)
+        run: docker build -t speedy-live-signaling:ci ./gpu-engine/live-media

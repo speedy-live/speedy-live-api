@@ -60,3 +60,4 @@ WHEN
 BEGIN
     SELECT RAISE(ABORT, 'processing job assets must belong to the job owner and be active');
 END;
+

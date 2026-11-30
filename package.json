@@ -5,5 +5,9 @@
   "description": "Local Wrangler CLI tooling for the SPEEDY LIVE Python Worker",
   "devDependencies": {
     "wrangler": "^4.110.0"
+  },
+  "scripts": {
+    "db:migrations:apply": "wrangler d1 migrations apply DB --remote",
+    "deploy": "npm run db:migrations:apply && uv run pywrangler deploy"
   }
 }

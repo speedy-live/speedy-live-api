@@ -5,10 +5,14 @@ D1/KV/Queue bindings from ASGI scope env; no binding is stored globally.
 Email registration remains disabled until an email HTTP service is configured.
 """
 import base64
+import hashlib
+import hmac
 import json
 import re
+import secrets
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import PurePath
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -20,6 +24,7 @@ from .private_media_storage import private_storage
 from .d1_account_store import D1AccountStore
 from .d1_media_repository import D1MediaRepository
 from .d1_processing_job_repository import D1ProcessingJobRepository
+from .d1_call_invitation_repository import D1CallInvitationRepository
 from .cloudflare_email import send_verification_email
 from .media_validation import validate_image
 from .config import MAX_UPLOAD_BYTES
@@ -75,7 +80,7 @@ async def cloudflare_cors(request: Request, call_next):
         response = Response(status_code=204)
         response.headers["Access-Control-Allow-Origin"] = origin
         response.headers["Access-Control-Allow-Credentials"] = "true"
-        response.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
         response.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
         response.headers["Access-Control-Max-Age"] = "600"
         response.headers["Vary"] = "Origin"
@@ -97,6 +102,68 @@ def _secret(env) -> bytes:
     if not secret or len(str(secret)) < 32:
         raise HTTPException(status_code=503, detail="Authentication secret is not configured")
     return str(secret).encode()
+
+
+def _call_ice_servers(account_id: str, env) -> dict:
+    """Return public STUN URLs and short-lived TURN REST credentials, never the shared secret."""
+    def csv_values(name: str) -> list[str]:
+        raw = getattr(env, name, "")
+        return [item.strip() for item in str(raw or "").split(",") if item.strip()]
+
+    stun_urls = csv_values("STUN_URLS")
+    turn_urls = csv_values("TURN_URLS")
+    ice_servers = []
+    if stun_urls:
+        ice_servers.append({"urls": stun_urls})
+
+    turn_configured = False
+    shared_secret = str(getattr(env, "TURN_SHARED_SECRET", "") or "")
+    if turn_urls and len(shared_secret.encode("utf-8")) >= 32:
+        try:
+            ttl = int(getattr(env, "TURN_CREDENTIAL_TTL_SECONDS", 600))
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=500, detail="TURN credential TTL configuration is invalid") from exc
+        if not 60 <= ttl <= 3600:
+            raise HTTPException(status_code=500, detail="TURN credential TTL must be between 60 and 3600 seconds")
+        expires = int(time.time()) + ttl
+        username = f"{expires}:{account_id}"
+        digest = hmac.new(
+            shared_secret.encode("utf-8"),
+            username.encode("utf-8"),
+            hashlib.sha1,
+        ).digest()
+        credential = base64.b64encode(digest).decode("ascii")
+        ice_servers.append({
+            "urls": turn_urls,
+            "username": username,
+            "credential": credential,
+        })
+        turn_configured = True
+
+    return {
+        "ice_servers": ice_servers,
+        "stun_configured": bool(stun_urls),
+        "turn_configured": turn_configured,
+        "credential_ttl_seconds": ttl if turn_configured else None,
+    }
+
+
+async def _issue_call_ticket(account_id: str, room: dict, env) -> str:
+    """Mint a short-lived, room- and account-scoped WebSocket ticket."""
+    now = int(time.time())
+    room_expiry = int(datetime.fromisoformat(room["expires_at"]).timestamp())
+    expiry = min(now + 120, room_expiry)
+    if expiry <= now:
+        raise HTTPException(status_code=410, detail="Call room has expired")
+    key = await hmac_sha256(_secret(env), b"speedy-live-call-ticket-v1")
+    payload = _b64(json.dumps({
+        "sub": account_id,
+        "room": room["id"],
+        "exp": expiry,
+        "nonce": secrets.token_urlsafe(18),
+    }, separators=(",", ":"), sort_keys=True).encode())
+    signature = _b64(await hmac_sha256(key, payload.encode()))
+    return payload + "." + signature
 
 
 async def _issue_token(account: dict, env) -> str:
@@ -249,7 +316,7 @@ async def ready(request: Request):
             "status": engine_capability.status,
             "supported_modes": list(engine_capability.supported_modes),
         },
-        "live_calling": "not_implemented",
+        "live_calling": "webrtc_signaling_only" if env and getattr(env, "CALL_ROOMS", None) else "not_configured",
         "recording": "not_implemented",
     }
 
@@ -388,6 +455,247 @@ async def customer_me(account=Depends(customer_account)):
 async def admin_me(account=Depends(admin_account)):
     return {"id": account["id"], "email": account["email"], "role": "admin", "is_verified": True}
 
+@app.post("/calls/invitations", status_code=201)
+async def create_call_invitation(data: dict, request: Request, account=Depends(customer_account)):
+    """Invite one verified customer; this does not yet create a media room."""
+    callee_id = data.get("callee_account_id")
+    if not isinstance(callee_id, str) or not callee_id.strip() or len(callee_id) > 80:
+        raise HTTPException(status_code=422, detail="A valid customer account ID is required")
+    callee_id = callee_id.strip()
+    if callee_id == account["id"]:
+        raise HTTPException(status_code=422, detail="You cannot call your own account")
+
+    env = _env(request)
+    callee = await D1Store(env.DB).first(
+        """SELECT id FROM accounts
+           WHERE id=? AND role='customer' AND is_active=1 AND is_verified=1""",
+        (callee_id,),
+    )
+    if not callee:
+        raise HTTPException(status_code=404, detail="Customer account is unavailable")
+
+    try:
+        invitation = await D1CallInvitationRepository(env.DB).create(account["id"], callee_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {
+        "invitation": invitation,
+        "signaling_service_configured": bool(getattr(env, "CALL_ROOMS", None)),
+        "media_transport_ready": False,
+        "message": "Call invitation sent. The recipient must accept before a signaling room is created.",
+    }
+
+
+@app.get("/calls/invitations")
+async def list_call_invitations(request: Request, limit: int = 50,
+                                account=Depends(customer_account)):
+    items = await D1CallInvitationRepository(_env(request).DB).list_for_account(
+        account["id"], limit
+    )
+    return {"items": items, "signaling_service_configured": bool(getattr(_env(request), "CALL_ROOMS", None))}
+
+
+@app.post("/calls/invitations/{invitation_id}/accept")
+async def accept_call_invitation(invitation_id: str, request: Request,
+                                 account=Depends(customer_account)):
+    env = _env(request)
+    if getattr(env, "CALL_ROOMS", None) is None:
+        raise HTTPException(status_code=503, detail="Call signaling is not configured")
+    try:
+        room = await D1CallInvitationRepository(env.DB).accept(
+            account["id"], invitation_id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="Pending call invitation not found") from exc
+    return {
+        "invitation_id": invitation_id,
+        "status": "accepted",
+        "room_id": room["id"],
+        "room_expires_at": room["expires_at"],
+        "signaling_available": True,
+        "media_transport_ready": False,
+        "message": "Invitation accepted and a signaling room was created. Camera/microphone and ICE/TURN media setup are still required.",
+    }
+
+
+@app.get("/calls/ice-config")
+async def get_call_ice_config(request: Request, account=Depends(customer_account)):
+    """Return ICE server URLs and short-lived TURN credentials for this customer."""
+    return _call_ice_servers(account["id"], _env(request))
+
+
+@app.get("/calls/rooms/{room_id}/ticket")
+async def get_call_room_ticket(room_id: str, request: Request,
+                               account=Depends(customer_account)):
+    """Issue a fresh short-lived ticket only to a participant in an active room."""
+    now = datetime.now(timezone.utc).isoformat()
+    room = await D1Store(_env(request).DB).first(
+        """SELECT id,caller_account_id,callee_account_id,expires_at
+           FROM call_rooms
+           WHERE id=? AND status='active' AND expires_at>?
+             AND (caller_account_id=? OR callee_account_id=?)""",
+        (room_id, now, account["id"], account["id"]),
+    )
+    if not room:
+        raise HTTPException(status_code=404, detail="Active call room not found")
+    env = _env(request)
+    if getattr(env, "CALL_ROOMS", None) is None:
+        raise HTTPException(status_code=503, detail="Call signaling is not configured")
+    ticket = await _issue_call_ticket(account["id"], room, env)
+    return {
+        "room_id": room_id,
+        "ticket": ticket,
+        "websocket_path": f"/calls/rooms/{room_id}/signal",
+        "auth_message": {"type": "auth", "ticket": ticket},
+        "expires_in": 120,
+        "signaling_available": True,
+        "media_transport_ready": False,
+    }
+
+
+@app.get("/calls/history")
+async def get_call_history(request: Request, limit: int = 50,
+                           account=Depends(customer_account)):
+    """Return only call history belonging to the authenticated participant."""
+    safe_limit = max(1, min(int(limit), 100))
+    items = await D1Store(_env(request).DB).all(
+        """SELECT r.id AS room_id,r.invitation_id,r.status,r.created_at,
+                  r.started_at,r.ended_at,r.expires_at,
+                  CASE WHEN r.caller_account_id=? THEN r.callee_account_id
+                       ELSE r.caller_account_id END AS peer_account_id,
+                  (SELECT COUNT(*) FROM call_recording_consents c
+                   WHERE c.room_id=r.id AND c.consented=1) AS recording_consent_count
+           FROM call_rooms r
+           WHERE r.caller_account_id=? OR r.callee_account_id=?
+           ORDER BY r.created_at DESC LIMIT ?""",
+        (account["id"], account["id"], account["id"], safe_limit),
+    )
+    return {"items": items, "recording_available": False}
+
+
+@app.get("/calls/rooms/{room_id}/recording-consent")
+async def get_call_recording_consent(room_id: str, request: Request,
+                                     account=Depends(customer_account)):
+    db = D1Store(_env(request).DB)
+    room = await db.first(
+        """SELECT id,status,caller_account_id,callee_account_id
+           FROM call_rooms WHERE id=? AND (caller_account_id=? OR callee_account_id=?)""",
+        (room_id, account["id"], account["id"]),
+    )
+    if not room:
+        raise HTTPException(status_code=404, detail="Call room not found")
+    consents = await db.all(
+        """SELECT account_id,consented,updated_at FROM call_recording_consents
+           WHERE room_id=?""",
+        (room_id,),
+    )
+    by_account = {item["account_id"]: bool(item["consented"]) for item in consents}
+    return {
+        "room_id": room_id,
+        "participants": {
+            room["caller_account_id"]: by_account.get(room["caller_account_id"], False),
+            room["callee_account_id"]: by_account.get(room["callee_account_id"], False),
+        },
+        "both_participants_consented": (
+            by_account.get(room["caller_account_id"], False)
+            and by_account.get(room["callee_account_id"], False)
+        ),
+        "recording_available": False,
+        "message": "Consent preferences are recorded, but call recording is not implemented or enabled.",
+    }
+
+
+@app.put("/calls/rooms/{room_id}/recording-consent")
+async def set_call_recording_consent(room_id: str, data: dict, request: Request,
+                                     account=Depends(customer_account)):
+    consented = data.get("consented")
+    if not isinstance(consented, bool):
+        raise HTTPException(status_code=422, detail="consented must be true or false")
+    db = D1Store(_env(request).DB)
+    room = await db.first(
+        """SELECT id,status FROM call_rooms
+           WHERE id=? AND status='active' AND expires_at>?
+             AND (caller_account_id=? OR callee_account_id=?)""",
+        (room_id, datetime.now(timezone.utc).isoformat(), account["id"], account["id"]),
+    )
+    if not room:
+        raise HTTPException(status_code=404, detail="Active call room not found")
+    now = datetime.now(timezone.utc).isoformat()
+    await db.run(
+        """INSERT INTO call_recording_consents(room_id,account_id,consented,updated_at)
+           VALUES(?,?,?,?)
+           ON CONFLICT(room_id,account_id) DO UPDATE SET
+             consented=excluded.consented,updated_at=excluded.updated_at""",
+        (room_id, account["id"], 1 if consented else 0, now),
+    )
+    return {
+        "room_id": room_id,
+        "your_consent": consented,
+        "recording_available": False,
+        "message": "Your recording consent preference was saved. Recording remains unavailable until a recording service is implemented.",
+    }
+
+
+@app.post("/calls/invitations/{invitation_id}/reject")
+async def reject_call_invitation(invitation_id: str, request: Request,
+                                 account=Depends(customer_account)):
+    changed = await D1CallInvitationRepository(_env(request).DB).respond(
+        account["id"], invitation_id, "rejected"
+    )
+    if not changed:
+        raise HTTPException(status_code=404, detail="Pending call invitation not found")
+    return {"invitation_id": invitation_id, "status": "rejected"}
+
+
+@app.delete("/calls/invitations/{invitation_id}")
+async def cancel_call_invitation(invitation_id: str, request: Request,
+                                 account=Depends(customer_account)):
+    changed = await D1CallInvitationRepository(_env(request).DB).cancel(
+        account["id"], invitation_id
+    )
+    if not changed:
+        raise HTTPException(status_code=404, detail="Pending call invitation not found")
+    return {"invitation_id": invitation_id, "status": "cancelled"}
+
+
+@app.get("/admin/processing/summary")
+async def admin_processing_summary(request: Request, account=Depends(admin_account)):
+    """Privacy-safe processing queue totals; never returns customer or media identifiers."""
+    env = _env(request)
+    try:
+        rows = await D1Store(env.DB).all(
+            """SELECT status,mode,COUNT(*) AS count
+               FROM processing_jobs
+               GROUP BY status,mode"""
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Processing job statistics are unavailable; apply the processing migrations first.",
+        ) from exc
+
+    statuses = {name: 0 for name in ("queued", "processing", "completed", "failed", "cancelled")}
+    modes = {name: 0 for name in ("photo", "face", "body", "movement", "full")}
+    for row in rows:
+        status = row.get("status")
+        mode = row.get("mode")
+        count = max(0, int(row.get("count", 0)))
+        if status in statuses:
+            statuses[status] += count
+        if mode in modes:
+            modes[mode] += count
+
+    return {
+        "total": sum(statuses.values()),
+        "by_status": statuses,
+        "by_mode": modes,
+        "processing_queue_binding": (
+            "configured" if getattr(env, "MEDIA_PROCESSING", None) else "unavailable"
+        ),
+        "model_inference": "qualified" if (await get_engine_capability(env)).qualified else "not_qualified",
+    }
+
+
 @app.get("/admin/engine/status")
 async def admin_engine_status(request: Request, account=Depends(admin_account)):
     """Protected operational snapshot; never reports an uninstalled model as ready."""
@@ -419,7 +727,7 @@ async def admin_engine_status(request: Request, account=Depends(admin_account)):
             "planned_modes": list(capability.planned_modes),
             "reason": capability.reason,
         },
-        "live_calling": "not_implemented",
+        "live_calling": "webrtc_signaling_only" if getattr(env, "CALL_ROOMS", None) else "not_configured",
         "recording": "not_implemented",
     }
 

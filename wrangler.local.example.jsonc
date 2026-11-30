@@ -9,6 +9,14 @@
     "JWT_SECRET": "local-only-test-secret-do-not-use-in-any-deployment-123456",
     "DEBUG": "true"
   },
+  "durable_objects": {
+    "bindings": [
+      { "name": "CALL_ROOMS", "class_name": "CallRoomDurableObject" }
+    ]
+  },
+  "migrations": [
+    { "tag": "call-rooms-v1", "new_sqlite_classes": ["CallRoomDurableObject"] }
+  ],
   "d1_databases": [
     {
       "binding": "DB",
