@@ -43,3 +43,18 @@ work is a properly licensed local face detector/identity encoder, richer
 identity/perceptual/landmark losses, a lawful paired dataset, model training,
 held-out evaluation, and GPU performance qualification. Do not connect the
 research checkpoint to customer inference.
+
+
+## Reproducible research checkpoints
+
+The trainer enables deterministic PyTorch/cuDNN behavior, seeds CPU and CUDA
+random generators, and seeds the shuffled training DataLoader. Each checkpoint
+contains the training configuration, PyTorch version, selected device, split
+counts, epoch metrics, seed and dataset-manifest SHA-256. It also writes a
+sidecar JSON file containing the checkpoint SHA-256 and non-sensitive
+reproducibility metadata. Checkpoints are written through a temporary file
+before replacement to avoid leaving a partially written checkpoint.
+
+These controls improve auditability but do not guarantee bit-identical results
+across different GPU models, drivers, or PyTorch builds. The sidecar and
+checkpoint remain research artifacts, not model approval.
