@@ -102,7 +102,7 @@ jobs:
           cat /tmp/worker-health.json
           curl --max-time 10 -fsS http://127.0.0.1:8787/ready > /tmp/worker-ready.json
           cat /tmp/worker-ready.json
-          python -c "import json; d=json.load(open('/tmp/worker-ready.json')); assert d['d1_configured'] and d['d1_query_ok'] and d['kv_media_configured'] and not d['email_configured'] and d['web_crypto_ok']"
+          python -c "import json; d=json.load(open('/tmp/worker-ready.json')); required=['d1_configured','d1_query_ok','kv_media_configured','call_signaling_configured','processing_queue_configured','deletion_queue_configured','call_ticket_secret_configured','web_crypto_ok']; missing=[key for key in required if not d.get(key)]; assert not missing, f'Missing Worker bindings/readiness: {missing}'; assert not d['email_configured']"
           echo "Worker health and binding readiness checks passed."
 
   gpu-container:
