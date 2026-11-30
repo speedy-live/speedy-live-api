@@ -1,5 +1,5 @@
 # Example only. Copy to wrangler.jsonc after the staging resources are created.
-# Worker-only app uses D1/KV/Queue. KV is a capped staging fallback, not production object storage.
+# KV is a capped staging fallback, not production object storage.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "speedy-live-api-staging",
@@ -9,6 +9,14 @@
   "vars": {
     "ALLOWED_ORIGINS": "https://speedy-live-website-staging.pages.dev,https://speedy-live-admin-staging.pages.dev"
   },
+  "durable_objects": {
+    "bindings": [
+      { "name": "CALL_ROOMS", "class_name": "CallRoomDurableObject" }
+    ]
+  },
+  "migrations": [
+    { "tag": "call-rooms-v1", "new_sqlite_classes": ["CallRoomDurableObject"] }
+  ],
   "d1_databases": [
     {
       "binding": "DB",
@@ -28,6 +36,10 @@
       {
         "binding": "MEDIA_DELETIONS",
         "queue": "speedy-live-media-deletions-staging"
+      },
+      {
+        "binding": "MEDIA_PROCESSING",
+        "queue": "speedy-live-processing-jobs-staging"
       }
     ],
     "consumers": [
@@ -37,6 +49,13 @@
         "max_batch_timeout": 5,
         "max_retries": 5,
         "dead_letter_queue": "speedy-live-media-deletions-dlq-staging"
+      },
+      {
+        "queue": "speedy-live-processing-jobs-staging",
+        "max_batch_size": 2,
+        "max_batch_timeout": 5,
+        "max_retries": 5,
+        "dead_letter_queue": "speedy-live-processing-jobs-dlq-staging"
       }
     ]
   },
