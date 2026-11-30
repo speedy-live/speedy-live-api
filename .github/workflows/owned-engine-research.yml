@@ -18,10 +18,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install isolated research dependencies
+      - name: Install CPU-only research test dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r gpu-engine/research/requirements.txt pytest
+          # CI only checks model code on CPU; avoid downloading CUDA runtime,
+          # cuDNN and other multi-gigabyte GPU wheels on GitHub-hosted runners.
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.5.1+cpu torchvision==0.20.1+cpu
+          python -m pip install Pillow==11.1.0 pytest
       - name: Compile research package
         working-directory: gpu-engine/research
         run: python -m compileall -q .
