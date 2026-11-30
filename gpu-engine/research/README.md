@@ -13,10 +13,33 @@ Do not load it in the production adapter. Do not mark any mode available.
 Never train on customer uploads without a separate, explicit, revocable training
 consent and a documented data governance process.
 
-Next engineering tasks:
-1. Add dataset manifest validation and identity-disjoint train/validation splits.
-2. Implement preprocessing and mask/landmark targets using cleared assets.
-3. Implement supervised training, checkpoint hashing and reproducibility.
-4. Add evaluation for identity, geometry, artifacts and temporal stability.
-5. Benchmark on the selected self-controlled GPU hardware.
-6. Only then design a production adapter for a specifically qualified mode.
+## Implemented local research pipeline
+
+- `geometry_pipeline.py`: EXIF/RGB normalization, explicit-landmark face alignment, landmark temporal smoothing, soft-mask compositing and cosine embedding comparison. It does not detect faces or generate identity embeddings.
+- `prepare_dataset.py`: local paired-image preprocessing from an operator-supplied landmark JSON file. It creates aligned triplets and SHA-256 hashes in a separate output directory. Landmarks must be measured against the normalized input image. No detector weights or remote service are downloaded or called.
+- `evaluation_metrics.py`: normalized landmark error, temporal jitter and PSNR diagnostics. These are measurements, not production pass thresholds.
+- `provenance.py`: signed active-consent and commercial-license verification, required by the trainer.
+- Tests cover geometry validation, alignment, mask compositing, temporal smoothing, metric behavior and preprocessing manifest hashes.
+
+Example local preprocessing:
+
+```sh
+python prepare_dataset.py --root /secure/raw-paired-data \
+  --manifest /secure/raw-paired-data/manifest.csv \
+  --landmarks /secure/approved-landmarks.json \
+  --output /secure/prepared-paired-data --size 256
+```
+
+The landmark JSON is keyed by each original relative image path. Each entry
+contains `left_eye`, `right_eye`, `nose`, `left_mouth` and `right_mouth`
+as [x, y] coordinates measured after EXIF normalization and before alignment.
+The landmarks must come from a locally operated, commercially cleared detector
+or a qualified human annotation process. The tool deliberately does not invent
+landmarks.
+
+Training still uses the research-only L1 baseline and conditional U-Net
+scaffold. It is not a production face transformation system. The next major
+work is a properly licensed local face detector/identity encoder, richer
+identity/perceptual/landmark losses, a lawful paired dataset, model training,
+held-out evaluation, and GPU performance qualification. Do not connect the
+research checkpoint to customer inference.
