@@ -118,3 +118,44 @@ properly licensed and independently annotated dataset. It is not yet connected
 to customer inference and does not qualify FACE mode. Held-out landmark error,
 failure rates, pose/lighting/occlusion robustness and runtime performance must
 be measured before any use in the production pipeline.
+
+
+## Owned face identity encoder research
+
+The research package now includes a second independently trainable model:
+
+- `identity_encoder.py`: an in-house residual/depthwise convolutional
+  embedding network that outputs normalized identity vectors, plus a
+  supervised contrastive objective.
+- `identity_dataset.py`: local identity-image loading and P-by-K
+  identity-balanced batches, requiring multiple images per identity.
+- `train_identity_encoder.py`: deterministic local training, signed
+  active-consent and commercial-license registry verification, and hashed
+  research-only checkpoints.
+- Tests cover normalized embeddings, invalid inputs, contrastive-loss
+  gradients, identity-balanced batches and dataset validation.
+
+The identity manifest requires `image_path, identity_id, consent_id,
+license_id`. Each identity must have multiple distinct, lawfully usable
+images and active, identity-matched `model_training` consent. A data steward
+must separately approve the commercial-use licence for every asset. Use only
+a controlled local dataset; never put photos, identifying manifests, signed
+registries or signing keys in Git.
+
+Example:
+
+```sh
+python train_identity_encoder.py --root /secure/identity-data \
+  --manifest /secure/identity-data/identities.csv \
+  --provenance /secure/steward-approved-registry.json \
+  --output /secure/models/identity-encoder-research.pt \
+  --epochs 30 --identities-per-batch 8 --images-per-identity 4
+```
+
+This is a trainable architecture, not a trained or validated identity model.
+A production-grade identity encoder still needs a large, diverse, approved
+dataset; identity-disjoint held-out evaluation; false-match/false-nonmatch
+analysis across pose, age, lighting and occlusion; threshold calibration;
+bias and privacy review; adversarial testing; and self-hosted GPU benchmarks.
+It is not wired to the inference adapter and must not be used for customer
+identity matching or advertised as a qualified feature.
