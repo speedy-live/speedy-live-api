@@ -80,5 +80,5 @@ def test_rejects_tampered_registry_signature(tmp_path):
 
 
 def test_rejects_missing_registry_and_missing_signing_key(tmp_path):
-    with pytest.raises(ProvenanceError, match="signing key"):
+    with pytest.raises(ProvenanceError, match="provenance key"):
         verify_registry(tmp_path / "missing.json", [ROW], "")
