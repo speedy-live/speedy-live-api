@@ -38,3 +38,13 @@ def test_identity_dataset_requires_multiple_identities(tmp_path):
         writer.writerow({"image_path": "one.png", "identity_id": "only", "consent_id": "c", "license_id": "l"})
     with pytest.raises(ValueError, match="two distinct identities"):
         IdentityImageDataset(tmp_path, tmp_path / "manifest.csv")
+
+
+def test_identity_dataset_rejects_missing_provenance_fields(tmp_path):
+    Image.new("RGB", (80, 80)).save(tmp_path / "one.png")
+    with (tmp_path / "manifest.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=["image_path", "identity_id", "consent_id", "license_id"])
+        writer.writeheader()
+        writer.writerow({"image_path": "one.png", "identity_id": "", "consent_id": "c", "license_id": "l"})
+    with pytest.raises(ValueError, match="identity, consent and license"):
+        IdentityImageDataset(tmp_path, tmp_path / "manifest.csv")
