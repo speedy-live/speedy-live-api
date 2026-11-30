@@ -14,6 +14,7 @@ from torch.utils.data import DataLoader, Subset
 from torchvision import transforms
 
 from paired_dataset import PairedIdentityDataset
+from provenance import verify_registry
 from conditional_generator import ConditionalImageGenerator
 
 
@@ -36,6 +37,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", required=True)
     parser.add_argument("--manifest", required=True)
+    parser.add_argument("--provenance", required=True, help="Signed data-steward consent/license registry JSON")
     parser.add_argument("--output", required=True)
     parser.add_argument("--epochs", type=int, default=10)
     parser.add_argument("--batch-size", type=int, default=4)
@@ -54,6 +56,9 @@ def main():
         transforms.Normalize((0.5, 0.5, 0.5), (0.5, 0.5, 0.5)),
     ])
     dataset = PairedIdentityDataset(args.root, args.manifest, transform)
+    # Training is blocked unless every row has signed, active, identity-matched
+    # training consent and a current commercially approved license record.
+    verify_registry(args.provenance, dataset.rows)
     train_indices, validation_indices = identity_split(dataset, 0.2, args.seed)
     train_loader = DataLoader(Subset(dataset, train_indices), batch_size=args.batch_size, shuffle=True)
     validation_loader = DataLoader(Subset(dataset, validation_indices), batch_size=args.batch_size)
