@@ -107,7 +107,7 @@ def main():
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         temporary = args.output.with_suffix(args.output.suffix + ".tmp")
-        temporary.write_text(encoded + "\\n", encoding="utf-8")
+        temporary.write_text(encoded + "\n", encoding="utf-8")
         temporary.replace(args.output)
 
 
