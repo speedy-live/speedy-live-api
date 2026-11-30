@@ -75,3 +75,46 @@ measure identity quality. It reports latency percentiles, frame throughput,
 and peak CUDA allocation when available. Random-initialization results are
 diagnostic only, and even a trained research checkpoint remains unqualified
 until a separate consented, held-out quality and reliability evaluation passes.
+
+
+## Owned five-point facial landmark model
+
+The repository now contains an independently trainable facial landmark
+regressor:
+
+- `face_landmark_model.py` defines a compact convolutional network that
+  predicts normalized coordinates for left eye, right eye, nose, left mouth
+  corner and right mouth corner.
+- `landmark_dataset.py` loads local RGB images and normalized annotations,
+  with path containment checks and required identity/consent/license IDs.
+- `train_landmark_detector.py` trains with Smooth L1 loss, identity-disjoint
+  validation, deterministic seeds, and signed active-consent/commercial-license
+  verification. It writes a hashed research checkpoint and JSON sidecar.
+- Tests verify tensor shape/ranges and dataset validation.
+
+Training requires a locally curated annotation manifest with columns
+`image_path, identity_id, consent_id, license_id` and the ten normalized
+landmark coordinate columns defined in `landmark_dataset.py`. Coordinates
+must be measured against the EXIF-corrected image and normalized to [0, 1].
+The signed provenance registry must include a separate active
+`model_training` consent for each identity and a current commercially approved
+license for every asset. The signing key is provided through the environment
+variable `SPEEDY_DATA_PROVENANCE_KEY`; never commit the key, registry containing
+personal details, or source images.
+
+Example, on a controlled self-hosted GPU workstation:
+
+```sh
+python train_landmark_detector.py --root /secure/landmark-data \
+  --manifest /secure/landmark-data/landmarks.csv \
+  --provenance /secure/steward-approved-registry.json \
+  --output /secure/models/face-landmarks-research.pt \
+  --epochs 30 --batch-size 16
+```
+
+This is an in-house model architecture, not a trained detector. It will output
+meaningless coordinates until trained on a sufficiently large, diverse,
+properly licensed and independently annotated dataset. It is not yet connected
+to customer inference and does not qualify FACE mode. Held-out landmark error,
+failure rates, pose/lighting/occlusion robustness and runtime performance must
+be measured before any use in the production pipeline.
