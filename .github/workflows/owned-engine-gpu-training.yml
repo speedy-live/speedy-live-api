@@ -1,0 +1,118 @@
+name: Owned engine GPU training (operator-dispatched)
+
+on:
+  workflow_dispatch:
+    inputs:
+      paired_root:
+        description: Absolute path to steward-approved paired-image dataset on the GPU runner
+        required: true
+        type: string
+      paired_manifest:
+        description: Absolute path to paired-image manifest inside paired_root
+        required: true
+        type: string
+      identity_root:
+        description: Absolute path to steward-approved identity dataset on the GPU runner
+        required: true
+        type: string
+      identity_manifest:
+        description: Absolute path to identity manifest inside identity_root
+        required: true
+        type: string
+      landmark_root:
+        description: Absolute path to steward-approved landmark dataset on the GPU runner
+        required: true
+        type: string
+      landmark_manifest:
+        description: Absolute path to landmark manifest inside landmark_root
+        required: true
+        type: string
+      epochs:
+        description: Training epochs for each research model
+        required: true
+        default: "10"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  train-research-models:
+    # This job never falls back to GitHub-hosted or CPU runners.
+    runs-on: [self-hosted, linux, x64, gpu]
+    timeout-minutes: 1440
+    env:
+      SPEEDY_DATA_PROVENANCE_KEY: ${{ secrets.SPEEDY_DATA_PROVENANCE_KEY }}
+      PAIRED_ROOT: ${{ inputs.paired_root }}
+      PAIRED_MANIFEST: ${{ inputs.paired_manifest }}
+      IDENTITY_ROOT: ${{ inputs.identity_root }}
+      IDENTITY_MANIFEST: ${{ inputs.identity_manifest }}
+      LANDMARK_ROOT: ${{ inputs.landmark_root }}
+      LANDMARK_MANIFEST: ${{ inputs.landmark_manifest }}
+      EPOCHS: ${{ inputs.epochs }}
+      RUN_ROOT: /srv/speedy-live/research-runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate isolated GPU runner and private dataset paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$SPEEDY_DATA_PROVENANCE_KEY"
+          test "${#SPEEDY_DATA_PROVENANCE_KEY}" -ge 32
+          python - <<'PY'
+          import os, torch
+          assert torch.cuda.is_available(), "CUDA is required; refusing CPU fallback"
+          print("PyTorch:", torch.__version__)
+          print("CUDA:", torch.version.cuda)
+          print("GPU count:", torch.cuda.device_count())
+          for index in range(torch.cuda.device_count()):
+              print("GPU", index, torch.cuda.get_device_name(index))
+          PY
+          command -v nvidia-smi >/dev/null
+          nvidia-smi
+          for path in "$PAIRED_ROOT" "$PAIRED_MANIFEST" "$IDENTITY_ROOT" "$IDENTITY_MANIFEST" "$LANDMARK_ROOT" "$LANDMARK_MANIFEST"; do
+            test -e "$path"
+          done
+          mkdir -p "$RUN_ROOT"
+          chmod 700 "$RUN_ROOT"
+      - name: Verify research dependencies
+        run: |
+          python - <<'PY'
+          import PIL, torch, torchvision
+          print("Research dependencies available:", torch.__version__, torchvision.__version__, PIL.__version__)
+          PY
+      - name: Train paired-image reconstruction baseline
+        working-directory: gpu-engine/research
+        run: |
+          python train.py --root "$PAIRED_ROOT" --manifest "$PAIRED_MANIFEST" \
+            --provenance "$RUN_ROOT/../steward-registry.json" \
+            --output "$RUN_ROOT/paired-image-research.pt" --epochs "$EPOCHS"
+      - name: Train identity encoder research checkpoint
+        working-directory: gpu-engine/research
+        run: |
+          python train_identity_encoder.py --root "$IDENTITY_ROOT" --manifest "$IDENTITY_MANIFEST" \
+            --provenance "$RUN_ROOT/../steward-registry.json" \
+            --output "$RUN_ROOT/identity-encoder-research.pt" --epochs "$EPOCHS"
+      - name: Train landmark detector research checkpoint
+        working-directory: gpu-engine/research
+        run: |
+          python train_landmark_detector.py --root "$LANDMARK_ROOT" --manifest "$LANDMARK_MANIFEST" \
+            --provenance "$RUN_ROOT/../steward-registry.json" \
+            --output "$RUN_ROOT/landmark-detector-research.pt" --epochs "$EPOCHS"
+      - name: Record private runner output locations and hashes only
+        if: always()
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          root = Path(os.environ["RUN_ROOT"])
+          records = []
+          for path in sorted(root.glob("*.pt")):
+              records.append({"file": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                              "bytes": path.stat().st_size, "status": "research_only"})
+          summary = {"run_id": os.environ.get("GITHUB_RUN_ID"), "artifacts": records,
+                     "warning": "Research checkpoints are not qualified for customer inference."}
+          print(json.dumps(summary))
+          (root / "training-summary.json").write_text(json.dumps(summary, indent=2))
+          PY
