@@ -1064,3 +1064,129 @@ async def delete_photo(media_id: str, request: Request, account=Depends(customer
         if str(getattr(env, "DEBUG", "")).lower() == "true":
             print(f"SPEEDY LIVE deletion Queue publish failed: {type(exc).__name__}")
     return {"message": "Photo deletion requested and processing consent withdrawn."}
+
+
+# Protected administrator operations. Customer media and identity manifests are
+# intentionally excluded from all administrative list/detail responses.
+@app.get("/admin/customers")
+async def admin_list_customers(
+    request: Request,
+    q: str = "",
+    limit: int = 50,
+    offset: int = 0,
+    account=Depends(admin_account),
+):
+    env = _env(request)
+    limit = max(1, min(int(limit), 100))
+    offset = max(0, min(int(offset), 1000000))
+    query = q.strip().lower()[:254]
+    where = "WHERE role='customer'"
+    params = []
+    if query:
+        where += " AND lower(email) LIKE ?"
+        params.append("%" + query.replace("%", "\\%").replace("_", "\\_") + "%")
+    count = await D1Store(env.DB).first(
+        f"SELECT COUNT(*) AS total FROM accounts {where}", tuple(params)
+    )
+    rows = await D1Store(env.DB).all(
+        f"""SELECT id,email,is_verified,is_active,created_at
+            FROM accounts {where}
+            ORDER BY created_at DESC LIMIT ? OFFSET ?""",
+        tuple(params) + (limit, offset),
+    )
+    return {
+        "items": [{
+            "id": row["id"],
+            "email": row["email"],
+            "is_verified": bool(row["is_verified"]),
+            "is_active": bool(row["is_active"]),
+            "created_at": row["created_at"],
+        } for row in rows],
+        "total": int((count or {}).get("total") or 0),
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+@app.post("/admin/customers/{customer_id}/status")
+async def admin_set_customer_status(
+    customer_id: str,
+    data: dict,
+    request: Request,
+    account=Depends(admin_account),
+):
+    active = data.get("is_active")
+    if not isinstance(active, bool):
+        raise HTTPException(status_code=422, detail="is_active must be a boolean")
+    env = _env(request)
+    now = datetime.now(timezone.utc).isoformat()
+    event_id = str(uuid.uuid4())
+    details = json.dumps({"is_active": active}, separators=(",", ":"))
+    try:
+        results = await D1Store(env.DB).batch([
+            ("""UPDATE accounts SET is_active=?
+                WHERE id=? AND role='customer' AND is_active<>?""",
+             (1 if active else 0, customer_id, 1 if active else 0)),
+            ("""INSERT INTO admin_audit_events
+                (id,actor_account_id,action,target_type,target_id,details_json,created_at)
+                SELECT ?,? ,?, 'customer', ?, ?, ?
+                WHERE changes()=1""",
+             (event_id, account["id"],
+              "customer_activated" if active else "customer_suspended",
+              customer_id, details, now)),
+        ])
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Customer status update is unavailable. Confirm migration 0006 is applied.") from exc
+    if not results or results[0]["changes"] != 1:
+        exists = await D1Store(env.DB).first(
+            "SELECT id,is_active FROM accounts WHERE id=? AND role='customer'",
+            (customer_id,),
+        )
+        if not exists:
+            raise HTTPException(status_code=404, detail="Customer account not found")
+        return {"customer_id": customer_id, "is_active": bool(exists["is_active"]), "changed": False}
+    return {"customer_id": customer_id, "is_active": active, "changed": True}
+
+
+@app.get("/admin/audit")
+async def admin_list_audit_events(
+    request: Request,
+    limit: int = 50,
+    offset: int = 0,
+    account=Depends(admin_account),
+):
+    limit = max(1, min(int(limit), 100))
+    offset = max(0, min(int(offset), 1000000))
+    env = _env(request)
+    try:
+        count = await D1Store(env.DB).first(
+            "SELECT COUNT(*) AS total FROM admin_audit_events"
+        )
+        rows = await D1Store(env.DB).all(
+            """SELECT e.id,e.actor_account_id,a.email AS actor_email,e.action,
+                      e.target_type,e.target_id,e.details_json,e.created_at
+               FROM admin_audit_events e
+               LEFT JOIN accounts a ON a.id=e.actor_account_id
+               ORDER BY e.created_at DESC LIMIT ? OFFSET ?""",
+            (limit, offset),
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Audit history is unavailable. Confirm migration 0006 is applied.") from exc
+    events = []
+    for row in rows:
+        try:
+            details = json.loads(row["details_json"] or "{}")
+        except (TypeError, ValueError):
+            details = {}
+        events.append({
+            "id": row["id"],
+            "actor_account_id": row["actor_account_id"],
+            "actor_email": row["actor_email"],
+            "action": row["action"],
+            "target_type": row["target_type"],
+            "target_id": row["target_id"],
+            "details": details,
+            "created_at": row["created_at"],
+        })
+    return {"items": events, "total": int((count or {}).get("total") or 0),
+            "limit": limit, "offset": offset}
