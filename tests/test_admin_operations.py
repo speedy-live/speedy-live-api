@@ -28,13 +28,13 @@ async def test_admin_customer_list_is_paginated_and_never_returns_private_fields
         async def first(self, sql, params=()):
             assert "COUNT(*)" in sql
             assert "role='customer'" in sql
-            assert params == ("%alice%",)
+            assert params == ("alice",)
             return {"total": 1}
 
         async def all(self, sql, params=()):
             assert "password_hash" not in sql
             assert "storage_key" not in sql
-            assert params == ("%alice%", 25, 0)
+            assert params == ("alice", 25, 0)
             return [{
                 "id": "customer-1", "email": "alice@example.test",
                 "is_verified": 1, "is_active": 1, "created_at": "2026-01-01T00:00:00Z",
