@@ -112,3 +112,21 @@ def test_call_history_and_recording_consent_migrations_enforce_participants():
                VALUES('room-1','outsider-3',1,'2026-11-29T10:01:00+00:00')"""
         )
     connection.close()
+
+
+def test_admin_audit_migration_enforces_actor_foreign_key_and_indexes():
+    connection = sqlite3.connect(':memory:')
+    connection.execute('PRAGMA foreign_keys = ON')
+    connection.executescript(Path('migrations/0001_initial.sql').read_text())
+    connection.executescript(Path('migrations/0006_admin_audit_events.sql').read_text())
+    tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert 'admin_audit_events' in tables
+    connection.execute('''INSERT INTO accounts (id,email,password_hash,password_salt,role,is_verified,is_active,created_at) VALUES('admin-1','admin@example.test','hash','salt','admin',1,1,'2026-01-01T00:00:00Z')''')
+    connection.execute('''INSERT INTO admin_audit_events (id,actor_account_id,action,target_type,target_id,details_json,created_at) VALUES('event-1','admin-1','customer_suspended','customer','customer-1','{}','2026-01-02T00:00:00Z')''')
+    assert connection.execute("SELECT COUNT(*) FROM admin_audit_events WHERE actor_account_id='admin-1'").fetchone()[0] == 1
+    with pytest.raises(sqlite3.IntegrityError):
+        connection.execute('''INSERT INTO admin_audit_events (id,actor_account_id,action,target_type,target_id,details_json,created_at) VALUES('event-2','missing-admin','invalid','customer','customer-2','{}','2026-01-02T00:00:00Z')''')
+    indexes = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+    assert 'idx_admin_audit_created' in indexes
+    assert 'idx_admin_audit_target' in indexes
+    connection.close()
