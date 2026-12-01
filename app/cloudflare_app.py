@@ -307,6 +307,12 @@ async def ready(request: Request):
         "d1_configured": bool(env and getattr(env, "DB", None)),
         "d1_query_ok": d1_query_ok,
         "kv_media_configured": bool(env and getattr(env, "MEDIA_KV", None)),
+        "call_signaling_configured": bool(env and getattr(env, "CALL_ROOMS", None)),
+        "processing_queue_configured": bool(env and getattr(env, "MEDIA_PROCESSING", None)),
+        "deletion_queue_configured": bool(env and getattr(env, "MEDIA_DELETIONS", None)),
+        "call_ticket_secret_configured": bool(
+            env and len(str(getattr(env, "JWT_SECRET", "") or "")) >= 32
+        ),
         "email_configured": bool(env and getattr(env, "EMAIL_API_URL", None)
                                  and getattr(env, "EMAIL_API_KEY", None)
                                  and getattr(env, "EMAIL_FROM", None)),

@@ -7,8 +7,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: speedy-live-api-main-${{ github.ref }}
-  cancel-in-progress: true
+  group: speedy-live-api-checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   test:
@@ -84,25 +84,35 @@ jobs:
             wait "$worker_pid" 2>/dev/null || true
           }
           trap cleanup EXIT
-          for attempt in $(seq 1 90); do
-            if curl --max-time 5 -fsS http://127.0.0.1:8787/health > /tmp/worker-health.json; then
+
+          health_ok=false
+          for attempt in $(seq 1 30); do
+            if curl --connect-timeout 1 --max-time 2 -fsS http://127.0.0.1:8787/health > /tmp/worker-health.json; then
+              health_ok=true
               break
             fi
             worker_state="$(ps -o stat= -p "$worker_pid" 2>/dev/null || true)"
             if [ -z "$worker_state" ] || [[ "$worker_state" == Z* ]]; then
-              grep -Ei 'SPEEDY LIVE|error|traceback|exception|queue|deletion' worker-local.log | tail -n 120 || tail -n 40 worker-local.log
-              exit 1
+              echo "Worker process exited before becoming healthy."
+              break
             fi
-            sleep 2
+            sleep 1
           done
-          if [ ! -s /tmp/worker-health.json ]; then
-            grep -Ei 'SPEEDY LIVE|error|traceback|exception|queue|deletion' worker-local.log | tail -n 120 || tail -n 40 worker-local.log
+
+          if [ "$health_ok" != true ]; then
+            echo "Worker health endpoint did not respond. Worker process details:"
+            ps -ef | grep -E '[p]ywrangler|[w]rangler|[w]orkerd' || true
+            echo "Complete local Worker log:"
+            cat worker-local.log || true
+            echo "Final health probe:"
+            curl --connect-timeout 1 --max-time 3 -v http://127.0.0.1:8787/health || true
             exit 1
           fi
+
           cat /tmp/worker-health.json
-          curl --max-time 10 -fsS http://127.0.0.1:8787/ready > /tmp/worker-ready.json
+          curl --connect-timeout 2 --max-time 10 -fsS http://127.0.0.1:8787/ready > /tmp/worker-ready.json
           cat /tmp/worker-ready.json
-          python -c "import json; d=json.load(open('/tmp/worker-ready.json')); assert d['d1_configured'] and d['d1_query_ok'] and d['kv_media_configured'] and not d['email_configured'] and d['web_crypto_ok']"
+          python -c "import json; d=json.load(open('/tmp/worker-ready.json')); required=['d1_configured','d1_query_ok','kv_media_configured','call_signaling_configured','processing_queue_configured','deletion_queue_configured','call_ticket_secret_configured','web_crypto_ok']; missing=[key for key in required if not d.get(key)]; assert not missing, f'Missing Worker bindings/readiness: {missing}'; assert not d['email_configured']"
           echo "Worker health and binding readiness checks passed."
 
   gpu-container:

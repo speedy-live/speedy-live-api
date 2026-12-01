@@ -38,16 +38,27 @@
     "producers": [
       {
         "binding": "MEDIA_DELETIONS",
-        "queue": "speedy-live-local-check-deletions"
+        "queue": "speedy-live-media-deletions-staging"
+      },
+      {
+        "binding": "MEDIA_PROCESSING",
+        "queue": "speedy-live-processing-jobs-staging"
       }
     ],
     "consumers": [
       {
-        "queue": "speedy-live-local-check-deletions",
+        "queue": "speedy-live-media-deletions-staging",
         "max_batch_size": 5,
         "max_batch_timeout": 5,
         "max_retries": 5,
-        "dead_letter_queue": "speedy-live-local-check-dlq"
+        "dead_letter_queue": "speedy-live-media-deletions-dlq-staging"
+      },
+      {
+        "queue": "speedy-live-processing-jobs-staging",
+        "max_batch_size": 2,
+        "max_batch_timeout": 5,
+        "max_retries": 5,
+        "dead_letter_queue": "speedy-live-processing-jobs-dlq-staging"
       }
     ]
   }
