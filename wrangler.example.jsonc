@@ -2,7 +2,7 @@
 # KV is a capped staging fallback, not production object storage.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "speedy-live-api-staging",
+  "name": "speedy-live-api-staging-v2",
   "main": "worker.py",
   "compatibility_date": "2026-11-28",
   "compatibility_flags": ["python_workers"],
