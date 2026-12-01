@@ -101,3 +101,35 @@ A model adapter must be implemented and reviewed separately. Qualification is pe
 - Reviewer, test date, and explicit approval for that one mode.
 
 Only after review should the adapter return `loaded=True` and list that specific mode in `qualified_modes`. A successful container start or HTTP health check is not evidence that AI inference works.
+
+## Qualification evidence and runtime gate
+
+The runtime gate in `app/qualified_adapter.py` requires three private mounted
+files: the exact model checkpoint, a qualification report, and an independently
+approved metric policy. The report's model SHA-256 must match the mounted
+checkpoint byte-for-byte. Evaluation must identify a consent-verified,
+commercially licensed, identity-disjoint held-out dataset and independent
+review. Only modes that pass every approved metric bound and are supported by
+the loaded adapter are exposed.
+
+The current `app.main` deliberately installs no candidate model adapter.
+Mounting evidence files alone cannot turn inference on. An actual adapter must
+be implemented, reviewed and configured before any mode can become available.
+Never generate an approval report from training loss or synthetic benchmark
+results.
+
+## Running owned research training
+
+The manual workflow `Owned engine GPU training (operator-dispatched)` expects:
+- a self-hosted GitHub Actions runner labelled `self-hosted, linux, x64, gpu`;
+- compatible CUDA drivers and preinstalled CUDA-enabled PyTorch, torchvision and Pillow;
+- separate paired-image, identity-image and landmark-annotation datasets on the runner's private disk;
+- manifests stored within their respective dataset roots;
+- a steward-signed provenance registry available at a private runner path; and
+- GitHub Actions secret `SPEEDY_DATA_PROVENANCE_KEY` (at least 32 bytes).
+
+The workflow writes research checkpoints only to
+`/srv/speedy-live/research-runs/<run-id>`. It does not upload dataset content,
+registries, signing keys or checkpoint weights to GitHub. Do not register a
+GPU runner or start paid compute until the owner has approved the hardware,
+region, access policy and spending limit.
