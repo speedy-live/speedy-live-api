@@ -1,4 +1,8 @@
-"""Minimal supervised research trainer; never used by production inference."""
+"""Deterministic, provenance-gated paired-image research trainer.
+
+Every resulting checkpoint is research-only and must pass independent quality,
+identity, safety and performance qualification before production use.
+"""
 from __future__ import annotations
 
 import argparse
@@ -8,17 +12,18 @@ import random
 from pathlib import Path
 
 import torch
-from PIL import Image
-from torch import nn
 from torch.utils.data import DataLoader, Subset
 from torchvision import transforms
 
+from conditional_generator import ConditionalImageGenerator
 from paired_dataset import PairedIdentityDataset
 from provenance import verify_registry
-from conditional_generator import ConditionalImageGenerator
+from training_objectives import PairedImageObjective
 
 
 def identity_split(dataset, validation_fraction: float, seed: int):
+    if not 0 < validation_fraction < 1:
+        raise ValueError("validation_fraction must be between zero and one.")
     identities = sorted({row["identity_id"] for row in dataset.rows})
     if len(identities) < 2:
         raise ValueError("At least two distinct identities are required for an identity-disjoint split.")
@@ -33,8 +38,34 @@ def identity_split(dataset, validation_fraction: float, seed: int):
     return train_indices, validation_indices
 
 
+def _run_epoch(model, loader, objective, device, optimizer=None):
+    training = optimizer is not None
+    model.train(training)
+    totals = {"total": 0.0, "pixel_l1": 0.0, "multiscale_l1": 0.0, "edge_l1": 0.0}
+    examples = 0
+    for source, identity, target, _identity_id in loader:
+        source, identity, target = source.to(device), identity.to(device), target.to(device)
+        if training:
+            optimizer.zero_grad(set_to_none=True)
+        with torch.set_grad_enabled(training):
+            prediction = model(source, identity)
+            loss, parts = objective(prediction, target)
+            if training:
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+                optimizer.step()
+        count = source.shape[0]
+        totals["total"] += loss.detach().item() * count
+        for name, value in parts.items():
+            totals[name] += value.item() * count
+        examples += count
+    if not examples:
+        raise RuntimeError("Training or validation loader produced no examples.")
+    return {name: value / examples for name, value in totals.items()}
+
+
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", required=True)
     parser.add_argument("--manifest", required=True)
     parser.add_argument("--provenance", required=True, help="Signed data-steward consent/license registry JSON")
@@ -42,10 +73,21 @@ def main():
     parser.add_argument("--epochs", type=int, default=10)
     parser.add_argument("--batch-size", type=int, default=4)
     parser.add_argument("--learning-rate", type=float, default=1e-4)
+    parser.add_argument("--validation-fraction", type=float, default=0.2)
     parser.add_argument("--seed", type=int, default=2026)
+    parser.add_argument("--num-workers", type=int, default=0)
+    parser.add_argument("--pixel-weight", type=float, default=1.0)
+    parser.add_argument("--multiscale-weight", type=float, default=0.5)
+    parser.add_argument("--edge-weight", type=float, default=0.25)
     args = parser.parse_args()
-    if args.epochs < 1 or args.batch_size < 1 or args.learning_rate <= 0:
-        parser.error("epochs, batch-size and learning-rate must be positive")
+    if args.epochs < 1 or args.batch_size < 1 or args.learning_rate <= 0 or args.num_workers < 0:
+        parser.error("epochs, batch-size and learning-rate must be positive; num-workers cannot be negative")
+    if not 0 < args.validation_fraction < 1:
+        parser.error("validation-fraction must be between zero and one")
+    if any(weight < 0 for weight in (args.pixel_weight, args.multiscale_weight, args.edge_weight)):
+        parser.error("loss weights cannot be negative")
+    if not any((args.pixel_weight, args.multiscale_weight, args.edge_weight)):
+        parser.error("at least one loss weight must be positive")
 
     torch.manual_seed(args.seed)
     random.seed(args.seed)
@@ -63,42 +105,47 @@ def main():
     # Training is blocked unless every row has signed, active, identity-matched
     # training consent and a current commercially approved license record.
     verify_registry(args.provenance, dataset.rows)
-    train_indices, validation_indices = identity_split(dataset, 0.2, args.seed)
+    train_indices, validation_indices = identity_split(dataset, args.validation_fraction, args.seed)
     loader_generator = torch.Generator().manual_seed(args.seed)
-    train_loader = DataLoader(Subset(dataset, train_indices), batch_size=args.batch_size, shuffle=True, generator=loader_generator)
-    validation_loader = DataLoader(Subset(dataset, validation_indices), batch_size=args.batch_size)
+    train_loader = DataLoader(
+        Subset(dataset, train_indices), batch_size=args.batch_size, shuffle=True,
+        generator=loader_generator, num_workers=args.num_workers,
+        pin_memory=device.type == "cuda",
+    )
+    validation_loader = DataLoader(
+        Subset(dataset, validation_indices), batch_size=args.batch_size, shuffle=False,
+        num_workers=args.num_workers, pin_memory=device.type == "cuda",
+    )
 
     model = ConditionalImageGenerator().to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
-    loss_fn = nn.L1Loss()
+    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode="min", factor=0.5, patience=2)
+    objective = PairedImageObjective(args.pixel_weight, args.multiscale_weight, args.edge_weight).to(device)
     history = []
+    best_validation = float("inf")
+    best_state = None
     for epoch in range(args.epochs):
-        model.train()
-        train_total = 0.0
-        for source, identity, target, _identity_id in train_loader:
-            source, identity, target = source.to(device), identity.to(device), target.to(device)
-            optimizer.zero_grad(set_to_none=True)
-            loss = loss_fn(model(source, identity), target)
-            loss.backward()
-            optimizer.step()
-            train_total += loss.item()
-        model.eval()
-        validation_total = 0.0
-        with torch.no_grad():
-            for source, identity, target, _identity_id in validation_loader:
-                prediction = model(source.to(device), identity.to(device))
-                validation_total += loss_fn(prediction, target.to(device)).item()
-        history.append({
+        train_metrics = _run_epoch(model, train_loader, objective, device, optimizer)
+        validation_metrics = _run_epoch(model, validation_loader, objective, device)
+        scheduler.step(validation_metrics["total"])
+        record = {
             "epoch": epoch + 1,
-            "train_l1": train_total / max(1, len(train_loader)),
-            "validation_l1": validation_total / max(1, len(validation_loader)),
-        })
-        print(json.dumps(history[-1]))
+            "learning_rate": optimizer.param_groups[0]["lr"],
+            "train": train_metrics,
+            "validation": validation_metrics,
+        }
+        history.append(record)
+        print(json.dumps(record))
+        if validation_metrics["total"] < best_validation:
+            best_validation = validation_metrics["total"]
+            best_state = {key: value.detach().cpu().clone() for key, value in model.state_dict().items()}
 
+    if best_state is None:
+        raise RuntimeError("Training completed without a valid best checkpoint.")
     output = Path(args.output).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     checkpoint = {
-        "model_state_dict": model.cpu().state_dict(),
+        "model_state_dict": best_state,
         "architecture": "SPEEDY LIVE ConditionalImageGenerator",
         "architecture_version": 1,
         "seed": args.seed,
@@ -106,11 +153,18 @@ def main():
             "epochs": args.epochs,
             "batch_size": args.batch_size,
             "learning_rate": args.learning_rate,
-            "validation_fraction": 0.2,
+            "validation_fraction": args.validation_fraction,
+            "num_workers": args.num_workers,
+            "loss_weights": {
+                "pixel": args.pixel_weight,
+                "multiscale": args.multiscale_weight,
+                "edge": args.edge_weight,
+            },
             "device": str(device),
             "torch_version": torch.__version__,
         },
         "split_counts": {"train": len(train_indices), "validation": len(validation_indices)},
+        "best_validation_total": best_validation,
         "history": history,
         "dataset_manifest_sha256": hashlib.sha256(Path(args.manifest).read_bytes()).hexdigest(),
         "warning": "Research checkpoint only; not qualified for customer inference.",
@@ -127,6 +181,7 @@ def main():
         "dataset_manifest_sha256": checkpoint["dataset_manifest_sha256"],
         "training_config": checkpoint["training_config"],
         "split_counts": checkpoint["split_counts"],
+        "best_validation_total": best_validation,
         "warning": checkpoint["warning"],
     }
     metadata_path = output.with_suffix(output.suffix + ".json")
