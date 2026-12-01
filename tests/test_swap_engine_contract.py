@@ -68,3 +68,19 @@ def test_consent_timestamp_rejects_invalid_values(timestamp):
             manifest(consented_at=timestamp),
             expected_owner="customer-1",
         )
+
+
+def test_consent_timestamp_must_include_timezone():
+    with pytest.raises(ValueError, match="timezone"):
+        validate_identity_manifest(manifest(consented_at="2026-11-28T12:00:00"), expected_owner="customer-1")
+
+
+def test_consent_timestamp_accepts_utc_z_suffix():
+    value = manifest(consented_at="2026-11-28T12:00:00Z")
+    assert validate_identity_manifest(value, expected_owner="customer-1") is value
+
+
+@pytest.mark.parametrize("timestamp", [None, "", "not-a-timestamp"])
+def test_consent_timestamp_rejects_invalid_values(timestamp):
+    with pytest.raises(ValueError, match="timezone"):
+        validate_identity_manifest(manifest(consented_at=timestamp), expected_owner="customer-1")
