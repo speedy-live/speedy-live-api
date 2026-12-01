@@ -1083,8 +1083,9 @@ async def admin_list_customers(
     where = "WHERE role='customer'"
     params = []
     if query:
-        where += " AND lower(email) LIKE ?"
-        params.append("%" + query.replace("%", "\\%").replace("_", "\\_") + "%")
+        # Literal substring search: percent and underscore are not SQL wildcards.
+        where += " AND instr(lower(email), ?) > 0"
+        params.append(query)
     count = await D1Store(env.DB).first(
         f"SELECT COUNT(*) AS total FROM accounts {where}", tuple(params)
     )
