@@ -13,7 +13,7 @@ The loader rejects missing files, path traversal, empty provenance fields and in
 
 Keep data encrypted and access-controlled. Do not put source images, personal names, email addresses, or raw consent documents in Git. Do not use customer media as training material by default. Training consent must be separate from permission to perform a customer-requested transformation, revocable where legally required, and reflected in deletion workflows.
 
-The initial trainer performs a deterministic identity-disjoint split, supervised L1 optimization and validation loss reporting. This is only a baseline experiment. It does not establish photorealism, identity preservation, face swap quality or commercial readiness. A checkpoint is research-only and must not be loaded by the production adapter.
+The paired-image research trainer performs a deterministic identity-disjoint split and combines pixel L1, multi-scale L1 and Sobel-edge reconstruction losses. It also reports validation metrics, clips gradients, adjusts the learning rate from validation loss and saves the best validation checkpoint with a SHA-256 sidecar. This is still only a reconstruction baseline: it does not establish photorealism, identity preservation, face-swap quality or commercial readiness. A checkpoint is research-only and must not be loaded by the production adapter.
 
 
 ## Signed training authorization gate
