@@ -696,6 +696,49 @@ async def admin_processing_summary(request: Request, account=Depends(admin_accou
     }
 
 
+@app.get("/admin/processing/jobs")
+async def admin_processing_jobs(
+    request: Request, limit: int = 25, offset: int = 0,
+    status: str | None = None, account=Depends(admin_account),
+):
+    """Privacy-minimal recent job operations; never returns media or identity IDs."""
+    if limit < 1 or limit > 100 or offset < 0:
+        raise HTTPException(status_code=422, detail="Invalid pagination")
+    allowed_statuses = {"queued", "processing", "completed", "failed", "cancelled"}
+    if status is not None and status not in allowed_statuses:
+        raise HTTPException(status_code=422, detail="Invalid processing status")
+    where = "WHERE 1=1"
+    params = []
+    if status:
+        where += " AND j.status=?"
+        params.append(status)
+    store = D1Store(_env(request).DB)
+    total_row = await store.first(
+        f"SELECT COUNT(*) AS total FROM processing_jobs j {where}", tuple(params)
+    )
+    rows = await store.all(
+        f"""SELECT j.id,j.mode,j.status,j.progress,j.stage,j.error_code,
+                   j.created_at,j.updated_at,j.started_at,j.completed_at,
+                   a.email AS customer_email
+            FROM processing_jobs j
+            JOIN accounts a ON a.id=j.account_id
+            {where}
+            ORDER BY j.created_at DESC LIMIT ? OFFSET ?""",
+        tuple(params + [limit, offset]),
+    )
+    return {
+        "items": [{
+            "id": row["id"], "mode": row["mode"], "status": row["status"],
+            "progress": int(row["progress"]), "stage": row["stage"],
+            "error_code": row.get("error_code"), "created_at": row["created_at"],
+            "updated_at": row["updated_at"], "started_at": row.get("started_at"),
+            "completed_at": row.get("completed_at"), "customer_email": row["customer_email"],
+        } for row in rows],
+        "total": int((total_row or {}).get("total", 0)),
+        "limit": limit, "offset": offset,
+    }
+
+
 @app.get("/admin/engine/status")
 async def admin_engine_status(request: Request, account=Depends(admin_account)):
     """Protected operational snapshot; never reports an uninstalled model as ready."""
