@@ -27,6 +27,10 @@ on:
         description: Absolute path to landmark manifest inside landmark_root
         required: true
         type: string
+      provenance_registry:
+        description: Absolute path to steward-signed provenance registry on the private GPU runner
+        required: true
+        type: string
       epochs:
         description: Training epochs for each research model
         required: true
@@ -49,6 +53,7 @@ jobs:
       IDENTITY_MANIFEST: ${{ inputs.identity_manifest }}
       LANDMARK_ROOT: ${{ inputs.landmark_root }}
       LANDMARK_MANIFEST: ${{ inputs.landmark_manifest }}
+      PROVENANCE_REGISTRY: ${{ inputs.provenance_registry }}
       EPOCHS: ${{ inputs.epochs }}
       RUN_ROOT: /srv/speedy-live/research-runs/${{ github.run_id }}
     steps:
@@ -85,19 +90,19 @@ jobs:
         working-directory: gpu-engine/research
         run: |
           python train.py --root "$PAIRED_ROOT" --manifest "$PAIRED_MANIFEST" \
-            --provenance "$RUN_ROOT/../steward-registry.json" \
+            --provenance "$PROVENANCE_REGISTRY" \
             --output "$RUN_ROOT/paired-image-research.pt" --epochs "$EPOCHS"
       - name: Train identity encoder research checkpoint
         working-directory: gpu-engine/research
         run: |
           python train_identity_encoder.py --root "$IDENTITY_ROOT" --manifest "$IDENTITY_MANIFEST" \
-            --provenance "$RUN_ROOT/../steward-registry.json" \
+            --provenance "$PROVENANCE_REGISTRY" \
             --output "$RUN_ROOT/identity-encoder-research.pt" --epochs "$EPOCHS"
       - name: Train landmark detector research checkpoint
         working-directory: gpu-engine/research
         run: |
           python train_landmark_detector.py --root "$LANDMARK_ROOT" --manifest "$LANDMARK_MANIFEST" \
-            --provenance "$RUN_ROOT/../steward-registry.json" \
+            --provenance "$PROVENANCE_REGISTRY" \
             --output "$RUN_ROOT/landmark-detector-research.pt" --epochs "$EPOCHS"
       - name: Record private runner output locations and hashes only
         if: always()
