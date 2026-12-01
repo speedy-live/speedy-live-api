@@ -15,6 +15,7 @@ This status describes source code on the API repository's `main` branch. It dist
 - WebRTC call invitation/signaling foundations, room tickets and short-lived TURN credentials when configured. This is not a transformed live video call or a complete media transport.
 - Privacy-safe admin engine, identity and processing summaries.
 - Administrator customer listing/search, account suspension/reactivation, pagination and durable audit events (migration `0006_admin_audit_events.sql`).
+- Privacy-minimal administrator processing-job inspection, with status filtering and no source-media IDs, identity IDs or storage keys.
 - Cloudflare local Worker package checks and private GPU container build checks.
 
 ## Customer website (`staging-organization` branch)
@@ -36,7 +37,7 @@ This status describes source code on the API repository's `main` branch. It dist
 ## AI model status — not production-ready
 
 - The owned GPU HTTP service is an integration boundary, not a trained identity-transformation model.
-- Research contains trainable experimental architectures, dataset/provenance validation, paired-image training, landmark and identity-encoder training, diagnostic metrics and synthetic benchmarking.
+- Research contains trainable experimental architectures, dataset/provenance validation, paired-image training, landmark and identity-encoder training, diagnostic metrics and synthetic benchmarking. A manual workflow is prepared for a self-hosted CUDA runner and keeps dataset files, signing keys and checkpoint weights off GitHub artifacts.
 - Research weights are not production weights. No independently evaluated and qualified production checkpoint is currently present.
 - The qualification-report validator checks evidence against an independently supplied metric policy, but the report validator is not yet wired into a production model-loading adapter.
 - No customer-facing mode should be marked available until an owned model has been trained on lawful, consented data, evaluated on identity-disjoint held-out data, independently reviewed, and connected to a qualified runtime on GPU infrastructure.
