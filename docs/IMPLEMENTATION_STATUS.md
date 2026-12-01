@@ -1,54 +1,60 @@
-# SPEEDY LIVE API implementation status
+# SPEEDY LIVE implementation status
 
-This document describes source code present on `staging-organization`. It does not claim that the API has been deployed or passed all integration tests.
+This status describes source code on the API repository's `main` branch. It distinguishes implemented software from deployed infrastructure and qualified AI capabilities.
 
-## Implemented in the local FastAPI staging service
+## Implemented API and control-plane software
 
-- FastAPI application with health and readiness endpoints.
-- SQLite-backed customer accounts.
-- Password hashing, registration, email verification and sign-in.
-- Short-lived HS256 bearer tokens, logout revocation and protected identity routes.
-- Separate customer and administrator identity checks.
-- Trusted administrator provisioning through a controlled operator script; no public admin signup.
-- Database-backed failed-login throttling and verification-resend limits.
-- Customer-owned photo upload, listing, content retrieval and deletion.
-- Explicit photo-processing consent, image validation and private local staging storage.
-- Retryable local media-deletion workflow.
+- FastAPI local service and Cloudflare Python Worker entrypoint.
+- D1-backed customer accounts, password hashing, email verification, bearer authentication, token revocation and customer/admin role separation.
+- Customer-owned private photo upload, listing, retrieval, deletion and consent withdrawal.
+- Identity manifests with account ownership, content hashes, timezone-aware consent timestamps and requested-mode validation.
+- Durable processing-job records, queue submission/consumer, retries, cancellation, progress, private result storage and owner-scoped result retrieval.
+- GPU service capability discovery and internal bearer authentication.
+- Fail-closed image inference API: unsupported modes, missing models and unqualified modes cannot return fabricated output.
+- Consent, ownership and source-media checks before processing dispatch.
+- WebRTC call invitation/signaling foundations, room tickets and short-lived TURN credentials when configured. This is not a transformed live video call or a complete media transport.
+- Privacy-safe admin engine, identity and processing summaries.
+- Administrator customer listing/search, account suspension/reactivation, pagination and durable audit events (migration `0006_admin_audit_events.sql`).
+- Cloudflare local Worker package checks and private GPU container build checks.
 
-## Implemented in the Cloudflare Worker source
+## Customer website (`staging-organization` branch)
 
-- Python Worker entrypoint and FastAPI ASGI adapter.
-- D1 account, media metadata and deletion-queue adapters.
-- R2 private media storage adapter.
-- Queue consumer for media deletion and scheduled recovery of pending deletion records.
-- Worker-side authentication, customer/admin role checks and token revocation.
-- Worker readiness checks for D1, R2 and Web Crypto.
-- Worker end-to-end smoke-test script covering login, role separation, D1 metadata, R2 upload/read/delete and Queue cleanup.
+- Authenticated customer registration, email verification and login.
+- Private photo upload/library, local camera preview/capture and explicit photo/identity consent.
+- Identity registration/deletion and ownership-aware library actions.
+- Processing request form, qualified-mode gating, job polling, cancellation and completed-result download.
+- All five modes remain visibly unavailable unless the backend advertises qualified model weights.
 
-These are implementation claims based on source code. The local Worker integration workflow must pass before treating the D1/R2/Queue path as verified.
+## Admin dashboard (`staging-organization` branch)
 
-## Not implemented or not yet qualified
+- Protected administrator sign-in with server-side role verification.
+- Engine and infrastructure status, processing totals and identity inventory summaries.
+- Customer search, paginated customer list, suspend/reactivate controls.
+- Administrator audit history.
+- No administrator endpoint returns customer photographs or identity manifests.
 
-- Production deployment, production database/backups and operational recovery.
-- Configured and tested production-grade email delivery/outbox and monitoring.
-- Password reset, MFA, refresh tokens and complete abuse/rate-limit coverage.
-- Malware scanning, quotas, retention policy automation and a complete privacy operations workflow.
-- Real photo-to-human animation inference, qualified model/weights, GPU scheduling and processing jobs.
-- WebRTC signaling, live calling, recording, playback and download.
-- Complete administrator API and dashboard operations, audit trail, customer support and system controls.
-- Full security review, load testing and mobile/browser compatibility qualification.
+## AI model status — not production-ready
 
-## Validation status
+- The owned GPU HTTP service is an integration boundary, not a trained identity-transformation model.
+- Research contains trainable experimental architectures, dataset/provenance validation, paired-image training, landmark and identity-encoder training, diagnostic metrics and synthetic benchmarking.
+- Research weights are not production weights. No independently evaluated and qualified production checkpoint is currently present.
+- The qualification-report validator checks evidence against an independently supplied metric policy, but the report validator is not yet wired into a production model-loading adapter.
+- No customer-facing mode should be marked available until an owned model has been trained on lawful, consented data, evaluated on identity-disjoint held-out data, independently reviewed, and connected to a qualified runtime on GPU infrastructure.
+- Face/body/video transformation and transformed live calls are therefore not yet delivered.
 
-- Python unit tests and Worker package/integration checks are defined in `.github/workflows/staging-tests.yml`.
-- The Worker smoke test is designed to exercise local D1, R2 and Queue bindings.
-- Do not call the backend production-ready until the latest workflow run is confirmed successful and remaining security/operational checks are complete.
-- A successful `/health` response proves liveness only. It does not prove animation, calling, email delivery or production readiness.
+## Remaining deployment and operational work
 
-## Deployment restrictions
+- Apply migration `0006_admin_audit_events.sql` to the actual staging D1 database before using the new audit endpoints.
+- Confirm Cloudflare Worker deployment, secrets, D1/KV/Queue bindings, email provider and custom domain settings in the actual staging account.
+- Provision and verify the self-operated GPU host, private network, service token, storage mount, monitoring and recovery.
+- Supply consented/licensed training and held-out evaluation datasets and GPU compute.
+- Complete model qualification, model-loader integration, live media pipeline integration and end-to-end device testing.
+- Complete security/privacy review, abuse controls, retention/deletion operations, accessibility and load testing.
 
-- The three application repositories are staging development repositories and have not been deployed to Cloudflare staging.
-- Do not connect this API to real customer workloads.
-- Do not deploy to production or modify production resources without explicit owner approval.
-- Keep JWT and email credentials in hosting secrets, never in Git or public frontend build variables.
-- Keep customer photos, databases, tokens, private keys and model weights out of the public repositories.
+## Validation and deployment policy
+
+- API CI: Python tests, compilation, local D1 migration/seed and Worker smoke tests, plus private GPU container build.
+- Customer and admin CI: TypeScript production builds on their `staging-organization` branches.
+- A green CI build validates source compilation/tests only. It does not prove Cloudflare deployment, live email, GPU availability or AI output quality.
+- No production deployment or external GPU provisioning is performed by these source changes.
+- Never commit customer photos, personal manifests, credentials, private keys or model weights.
