@@ -35,14 +35,8 @@
   ],
   "queues": {
     "producers": [
-      {
-        "binding": "MEDIA_DELETIONS",
-        "queue": "speedy-live-media-deletions-staging"
-      },
-      {
-        "binding": "MEDIA_PROCESSING",
-        "queue": "speedy-live-processing-jobs-staging"
-      }
+      { "binding": "MEDIA_DELETIONS", "queue": "speedy-live-media-deletions-staging" },
+      { "binding": "MEDIA_PROCESSING", "queue": "speedy-live-processing-jobs-staging" }
     ],
     "consumers": [
       {
@@ -63,11 +57,41 @@
     ]
   },
   "triggers": {
-    "crons": [
-      "*/5 * * * *"
-    ]
+    "crons": ["*/5 * * * *"]
   },
   "observability": {
     "enabled": true
+  },
+  "previews": {
+    "vars": {
+      "ALLOWED_ORIGINS": "https://speedy-live-website-staging.pages.dev,https://speedy-live-admin-staging.pages.dev",
+      "EMAIL_API_URL": "https://api.resend.com/emails",
+      "EMAIL_FROM": "SPEEDY LIVE <noreply@fastsms.name.ng>",
+      "ENVIRONMENT": "preview"
+    },
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "speedy-live-staging-db",
+        "database_id": "4313242c-c297-494a-a809-d727ad40b25a"
+      }
+    ],
+    "kv_namespaces": [
+      {
+        "binding": "MEDIA_KV",
+        "id": "3cfa4e30008144c39a1ed1adf4bf958f"
+      }
+    ],
+    "queues": {
+      "producers": [
+        { "binding": "MEDIA_DELETIONS", "queue": "speedy-live-media-deletions-staging" },
+        { "binding": "MEDIA_PROCESSING", "queue": "speedy-live-processing-jobs-staging" }
+      ]
+    },
+    "durable_objects": {
+      "bindings": [
+        { "name": "CALL_ROOMS", "class_name": "CallRoomDurableObject" }
+      ]
+    }
   }
 }
