@@ -6,8 +6,8 @@ PyTorch/CUDA build.
 
 The current ConditionalImageGenerator is a trainable network skeleton, not a
 pretrained model. It has random initialization and will not perform meaningful
-identity transformation until a lawful paired dataset, preprocessing pipeline,
-training objective, validation protocol and sufficient GPU training are built.
+identity transformation until a lawful paired dataset is prepared and sufficient
+GPU training and independent qualification are completed.
 
 Do not load it in the production adapter. Do not mark any mode available.
 Never train on customer uploads without a separate, explicit, revocable training
@@ -37,12 +37,15 @@ The landmarks must come from a locally operated, commercially cleared detector
 or a qualified human annotation process. The tool deliberately does not invent
 landmarks.
 
-Training still uses the research-only L1 baseline and conditional U-Net
-scaffold. It is not a production face transformation system. The next major
-work is a properly licensed local face detector/identity encoder, richer
-identity/perceptual/landmark losses, a lawful paired dataset, model training,
-held-out evaluation, and GPU performance qualification. Do not connect the
-research checkpoint to customer inference.
+Paired-image training now uses a research-only objective combining pixel L1,
+multi-scale L1 and Sobel-edge reconstruction losses. The trainer performs
+identity-disjoint train/validation splitting, deterministic seeding, gradient
+clipping, validation-driven learning-rate reduction, best-validation checkpoint
+selection and SHA-256 sidecar generation. Tests exercise the objective, identity
+split and training/validation epoch loop. This remains a reconstruction baseline,
+not a production face transformation system: it does not yet enforce perceptual
+identity similarity, landmark consistency, adversarial realism or temporal
+coherence. Do not connect its research checkpoints to customer inference.
 
 
 ## Reproducible research checkpoints
