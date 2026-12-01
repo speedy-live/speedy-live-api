@@ -34,3 +34,36 @@ Before reporting any mode as qualified, run a consented evaluation set covering 
 ## Safety
 
 Only process media for which the API has verified explicit consent from the person depicted. Do not support non-consensual impersonation, deceptive fraud, or sexualized image manipulation. Do not train on customer photos without separate, explicit opt-in consent.
+
+## Runtime qualification gate
+
+The runtime now wraps any future real adapter with a fail-closed evidence gate
+(`app/qualified_adapter.py`). It hashes the exact mounted checkpoint, validates
+the qualification report against a separately approved policy, and intersects
+the evidence-approved modes with the modes actually loaded by the candidate
+adapter. Missing files, symlinks, malformed JSON, hash mismatches, missing
+independent review, or an unapproved mode close the gate.
+
+The shipped service deliberately supplies no candidate adapter, so it remains
+unavailable even if report files are mounted. A real, reviewed adapter still
+has to be implemented to load the approved architecture/checkpoint and perform
+actual GPU inference. Qualification reports and policies are not self-issued by
+the training job; independent evaluation and policy approval are separate steps.
+
+## Private GPU training workflow
+
+`.github/workflows/owned-engine-gpu-training.yml` is a manual, operator-dispatched
+workflow. It requires a self-hosted runner labelled `gpu`, a CUDA-enabled
+PyTorch/torchvision environment, private local dataset paths, a steward-signed
+provenance registry, and the GitHub Actions secret
+`SPEEDY_DATA_PROVENANCE_KEY`. It trains the three current research components
+(paired-image reconstruction baseline, identity encoder and five-point landmark
+regressor) and writes research-only checkpoints to the runner's private
+`/srv/speedy-live/research-runs/<run-id>` directory.
+
+The workflow intentionally does not upload photos, manifests, provenance
+registries, signing keys or model weights as GitHub artifacts. It records
+checkpoint hashes and private runner output paths only. No GPU runner or
+training data is provisioned by this repository. The workflow cannot be run
+successfully until the operator provisions the labelled runner and the required
+private datasets. Research checkpoints do not enable customer modes.
