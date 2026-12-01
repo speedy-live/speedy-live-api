@@ -11,6 +11,18 @@ class Rows:
     def __init__(self, identities):
         self.rows = [{"identity_id": identity} for identity in identities]
 
+    def __len__(self):
+        return len(self.rows)
+
+
+class TwoInputModel(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.conv = nn.Conv2d(6, 3, kernel_size=1)
+
+    def forward(self, source, identity):
+        return self.conv(torch.cat((source, identity), dim=1))
+
 
 def test_identity_split_keeps_people_disjoint_and_all_rows_accounted_for():
     dataset = Rows(["a", "a", "b", "b", "c", "c", "d", "d"])
@@ -36,7 +48,7 @@ def test_epoch_runs_training_and_validation_and_returns_finite_metrics():
     identity = torch.randn(4, 3, 16, 16)
     target = torch.randn(4, 3, 16, 16)
     loader = DataLoader(TensorDataset(source, identity, target, torch.arange(4)), batch_size=2)
-    model = nn.Conv2d(6, 3, kernel_size=1)
+    model = TwoInputModel()
     objective = PairedImageObjective()
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
     train_metrics = _run_epoch(model, loader, objective, torch.device("cpu"), optimizer)
@@ -47,6 +59,6 @@ def test_epoch_runs_training_and_validation_and_returns_finite_metrics():
 
 
 def test_epoch_rejects_empty_loader():
-    model = nn.Conv2d(6, 3, kernel_size=1)
+    model = TwoInputModel()
     with pytest.raises(RuntimeError, match="no examples"):
         _run_epoch(model, [], PairedImageObjective(), torch.device("cpu"))
