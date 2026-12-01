@@ -31,7 +31,7 @@ This status describes source code on the API repository's `main` branch. It dist
 - Protected administrator sign-in with server-side role verification.
 - Engine and infrastructure status, processing totals and identity inventory summaries.
 - Customer search, paginated customer list, suspend/reactivate controls.
-- Administrator audit history.
+- Administrator audit history and recent processing-job inspection with status filtering.
 - No administrator endpoint returns customer photographs or identity manifests.
 
 ## AI model status — not production-ready
@@ -39,7 +39,7 @@ This status describes source code on the API repository's `main` branch. It dist
 - The owned GPU HTTP service is an integration boundary, not a trained identity-transformation model.
 - Research contains trainable experimental architectures, dataset/provenance validation, paired-image training, landmark and identity-encoder training, diagnostic metrics and synthetic benchmarking. A manual workflow is prepared for a self-hosted CUDA runner and keeps dataset files, signing keys and checkpoint weights off GitHub artifacts.
 - Research weights are not production weights. No independently evaluated and qualified production checkpoint is currently present.
-- The qualification-report validator checks evidence against an independently supplied metric policy, but the report validator is not yet wired into a production model-loading adapter.
+- The qualification-report validator is integrated into a fail-closed runtime adapter wrapper. It verifies the exact mounted checkpoint hash, independent evaluation evidence and separately approved metric policy, then intersects approved modes with modes loaded by a candidate adapter. No candidate inference adapter or approved checkpoint is installed, so the shipped service remains unavailable.
 - No customer-facing mode should be marked available until an owned model has been trained on lawful, consented data, evaluated on identity-disjoint held-out data, independently reviewed, and connected to a qualified runtime on GPU infrastructure.
 - Face/body/video transformation and transformed live calls are therefore not yet delivered.
 
@@ -49,7 +49,7 @@ This status describes source code on the API repository's `main` branch. It dist
 - Confirm Cloudflare Worker deployment, secrets, D1/KV/Queue bindings, email provider and custom domain settings in the actual staging account.
 - Provision and verify the self-operated GPU host, private network, service token, storage mount, monitoring and recovery.
 - Supply consented/licensed training and held-out evaluation datasets and GPU compute.
-- Complete model qualification, model-loader integration, live media pipeline integration and end-to-end device testing.
+- Implement and review a real model adapter, complete independent model qualification, connect the live media pipeline and perform end-to-end device testing.
 - Complete security/privacy review, abuse controls, retention/deletion operations, accessibility and load testing.
 
 ## Validation and deployment policy
