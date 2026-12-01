@@ -3,10 +3,20 @@ import hmac
 import os
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.responses import Response
-from .adapter import MODES, adapter
+from .adapter import MODES
+from .qualified_adapter import build_qualified_adapter
 from .image_input import InvalidInferenceImage, validate_inference_image
 
 app = FastAPI(title="SPEEDY LIVE GPU Engine", version="0.1.0")
+
+# No candidate implementation is shipped yet. Even if paths are configured, the
+# runtime remains unavailable until an actual reviewed adapter is installed.
+adapter = build_qualified_adapter(
+    candidate=None,
+    checkpoint_path=os.environ.get("SPEEDY_MODEL_CHECKPOINT"),
+    report_path=os.environ.get("SPEEDY_MODEL_QUALIFICATION_REPORT"),
+    policy_path=os.environ.get("SPEEDY_MODEL_QUALIFICATION_POLICY"),
+)
 MAX_IMAGE_BYTES = 12 * 1024 * 1024
 ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp"}
 
