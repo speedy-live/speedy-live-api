@@ -1,0 +1,19 @@
+# Keep local development environments and non-runtime assets out of Wrangler bundles.
+.venv/
+.venv-workers/
+venv/
+node_modules/
+.wrangler/
+.git/
+.github/
+.pytest_cache/
+__pycache__/
+tests/
+docs/
+gpu-engine/
+scripts/
+*.pyc
+*.pyo
+.env
+.env.*
+!.env.example
