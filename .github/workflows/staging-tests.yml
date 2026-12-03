@@ -104,6 +104,7 @@ jobs:
           cat /tmp/worker-ready.json
           python -c "import json; d=json.load(open('/tmp/worker-ready.json')); assert d['d1_configured'] and d['d1_query_ok'] and d['kv_media_configured'] and not d['email_configured'] and d['web_crypto_ok']"
           echo "Worker health and binding readiness checks passed."
+          python tests/worker_e2e_smoke.py
 
   gpu-container:
     needs: [test]
