@@ -1,5 +1,6 @@
 """End-to-end smoke test against the locally running Cloudflare Python Worker."""
 import json
+import os
 import subprocess
 import time
 from io import BytesIO
@@ -11,6 +12,7 @@ from PIL import Image
 BASE = "http://127.0.0.1:8787"
 EMAIL = "worker-smoke@example.test"
 PASSWORD = "WorkerSmokePass123!"
+WRANGLER_BIN = os.environ.get("WRANGLER_BIN", "npx")
 
 
 def login(client: httpx.Client, email: str, password: str) -> str:
@@ -27,7 +29,7 @@ def queue_job_completed(media_id: str) -> bool:
     )
     result = subprocess.run(
         [
-            "npx", "wrangler", "d1", "execute", "speedy-live-local-check",
+            WRANGLER_BIN, "d1", "execute", "speedy-live-local-check",
             "--local", "--json", "--command", sql,
         ],
         check=False, capture_output=True, text=True, timeout=8,
@@ -139,7 +141,7 @@ def main():
             )
             result = subprocess.run(
                 [
-                    "npx", "wrangler", "d1", "execute", "speedy-live-local-check",
+                    WRANGLER_BIN, "d1", "execute", "speedy-live-local-check",
                     "--local", "--json", "--command", sql,
                 ],
                 check=False, capture_output=True, text=True, timeout=8,
