@@ -119,3 +119,19 @@ Sources:
 - Official upstream repository and its academic-research-only disclaimer: https://github.com/GVCLab/PersonaLive
 - Official repository license file: https://github.com/GVCLab/PersonaLive/blob/main/LICENSE
 - Official model card: https://huggingface.co/ballemann/PersonaLive
+
+
+### AniPortrait (next portrait POC candidate; not yet approved)
+
+- Official repository: https://github.com/Zejun-Yang/AniPortrait
+- The repository code is Apache-2.0. Its README documents both video-driven face reenactment and audio-driven portrait animation, so it is a better functional match for the first face-animation milestone than a still-image-only swap API.
+- The README requires the project's own checkpoints (denoising_unet, reference_unet, pose_guider, motion_module, audio models and frame interpolation weights) plus separate base assets: Stable Diffusion 1.5, sd-vae-ft-mse, an image encoder, wav2vec2 and additional motion-module weights. Every one of these assets needs its own exact version, hash, license and commercial hosted-service review. Apache-2.0 on the repository code does not license those separate weights or training datasets.
+- The repository's setup pins an older stack (including PyTorch 2.0.1, CUDA 11.7-era dependencies and diffusers 0.24.0). Expect a compatibility and security review before adapting it to the isolated SPEEDY LIVE service.
+- Training instructions reference VFHQ and CelebV-HQ. Dataset terms, consent/provenance and rights to train and serve derived weights must be checked; do not download or train on those datasets until cleared.
+- Product fit: candidate for portrait face reenactment and audio-driven talking-head animation. It does not by itself satisfy full-body identity replacement, body swap or live-call transformation.
+- Decision: **shortlist for a paper-and-asset license audit, not approved for download, GPU execution or customer use yet.** First obtain a complete asset manifest and clear commercial rights for every required checkpoint/base asset/dataset. Then build a pinned isolated environment and benchmark on synthetic or explicitly consented test material.
+
+Sources:
+- Official repository README and Apache-2.0 code license: https://github.com/Zejun-Yang/AniPortrait
+- Official upstream README lists all required trained and base model assets and video/audio inference paths: https://github.com/Zejun-Yang/AniPortrait#download-weights
+- Upstream Apache-2.0 license: https://github.com/Zejun-Yang/AniPortrait/blob/main/LICENSE
