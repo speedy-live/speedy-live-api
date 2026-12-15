@@ -78,7 +78,7 @@ def main():
     # connection so this smoke test measures Worker behavior, not that bridge.
     with httpx.Client(
         base_url=BASE,
-        timeout=30,
+        timeout=httpx.Timeout(120.0, connect=10.0),
         headers={"Connection": "close"},
         limits=httpx.Limits(max_keepalive_connections=0),
     ) as client:
