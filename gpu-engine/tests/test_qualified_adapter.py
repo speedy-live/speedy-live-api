@@ -10,6 +10,7 @@ from app.qualified_adapter import QualifiedAdapter, build_qualified_adapter
 class Candidate:
     def __init__(self):
         self.called = False
+        self.animation_called = False
 
     async def status(self):
         return AdapterStatus(True, ("photo", "face"), "owned-model", "v1", "loaded")
@@ -17,6 +18,10 @@ class Candidate:
     async def infer(self, *, mode, source, identity):
         self.called = True
         return b"real-inference-output"
+
+    async def animate_portrait(self, *, identity_image, driving_video):
+        self.animation_called = True
+        return b"real-video-output"
 
 
 def files(tmp_path, *, report_hash=None, policy=None):
@@ -92,3 +97,24 @@ async def test_missing_assets_fail_closed(tmp_path):
 def test_factory_never_enables_candidate_without_all_evidence_paths():
     adapter = build_qualified_adapter(Candidate(), checkpoint_path="weights", report_path=None, policy_path="policy")
     assert adapter.__class__.__name__ == "UnavailableAdapter"
+
+
+
+@pytest.mark.asyncio
+async def test_portrait_animation_requires_face_qualification_and_forwards_video(tmp_path):
+    paths = files(tmp_path)
+    candidate = Candidate()
+    adapter = QualifiedAdapter(candidate, checkpoint_path=paths[0], report_path=paths[1], policy_path=paths[2])
+    output = await adapter.animate_portrait(identity_image=b"identity-photo", driving_video=b"driving-mp4")
+    assert output == b"real-video-output"
+    assert candidate.animation_called
+
+
+@pytest.mark.asyncio
+async def test_portrait_animation_fails_closed_without_face_qualification(tmp_path):
+    paths = files(tmp_path, policy={"photo": {"identity_score": {"min": 0.95}}})
+    candidate = Candidate()
+    adapter = QualifiedAdapter(candidate, checkpoint_path=paths[0], report_path=paths[1], policy_path=paths[2])
+    with pytest.raises(RuntimeError, match="FACE mode is not qualified"):
+        await adapter.animate_portrait(identity_image=b"identity-photo", driving_video=b"driving-mp4")
+    assert not candidate.animation_called
