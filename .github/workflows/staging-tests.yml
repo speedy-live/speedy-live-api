@@ -118,7 +118,11 @@ jobs:
           python -c "import json; d=json.load(open('/tmp/worker-ready.json')); assert d['d1_configured'] and d['d1_query_ok'] and d['kv_media_configured'] and not d['email_configured'] and d['web_crypto_ok']"
           echo "Worker health and binding readiness checks passed."
           cd "$worker_dir"
-          PYTHONPATH="$GITHUB_WORKSPACE" WRANGLER_BIN="$GITHUB_WORKSPACE/node_modules/.bin/wrangler" "$GITHUB_WORKSPACE/.venv/bin/python" "$GITHUB_WORKSPACE/tests/worker_e2e_smoke.py"
+          if ! PYTHONPATH="$GITHUB_WORKSPACE" WRANGLER_BIN="$GITHUB_WORKSPACE/node_modules/.bin/wrangler" "$GITHUB_WORKSPACE/.venv/bin/python" "$GITHUB_WORKSPACE/tests/worker_e2e_smoke.py"; then
+            echo "Worker end-to-end smoke test failed; recent Worker runtime logs follow:"
+            tail -n 240 "$worker_dir/worker-local.log" || true
+            exit 1
+          fi
 
   gpu-container:
     needs: [test]
