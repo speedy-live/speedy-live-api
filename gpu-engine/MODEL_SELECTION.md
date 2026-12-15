@@ -102,3 +102,20 @@ No model weights have been added to this repository. No GPU endpoint is publishe
 7. Treat full-body, video swap and live-call transformation as separate qualification tracks. Do not enable modes based on the portrait benchmark.
 
 No GPU host is provisioned by this review. No model weights or customer media have been downloaded to a GPU provider.
+
+
+
+## Corrective license review — 15 December 2026
+
+A direct review of the official upstream repository changes the PersonaLive decision above:
+
+- The upstream README states: "This project is released for academic research only." The repository's Apache-2.0 code license does not override that separate stated restriction or automatically grant commercial rights to all pretrained weights and dependencies.
+- The model card's Apache-2.0 metadata is not sufficient to resolve the conflict between the repository's research-only disclaimer and the licensing/provenance of every checkpoint and base asset.
+- The official repository also announces EditaLive as an updated version with full-body animation and editing abilities, but the same repository's research-only disclaimer means it is not cleared for commercial SPEEDY LIVE service on the evidence currently available.
+- Decision: **do not integrate PersonaLive or EditaLive into the commercial customer inference path** unless the rights holder provides written permission that clearly covers commercial hosted-service use and all required assets are independently cleared. A private technical experiment is not authorization to offer it to customers.
+- The earlier "eligible for a private proof-of-concept after audit" note is superseded by this corrective decision. No model weights have been downloaded or run.
+
+Sources:
+- Official upstream repository and its academic-research-only disclaimer: https://github.com/GVCLab/PersonaLive
+- Official repository license file: https://github.com/GVCLab/PersonaLive/blob/main/LICENSE
+- Official model card: https://huggingface.co/ballemann/PersonaLive
