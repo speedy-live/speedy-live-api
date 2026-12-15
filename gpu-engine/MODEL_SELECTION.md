@@ -63,3 +63,42 @@ These portrait animation candidates do not by themselves implement all five SPEE
 ### Current model gate
 
 No model weights have been added to this repository. No GPU endpoint is published. No customer media should be sent to the inference service. The adapter remains fail-closed until a model and all required assets pass legal, safety, quality and hardware qualification.
+
+## Follow-up review — 15 December 2026
+
+### PersonaLive (portrait animation proof-of-concept candidate; not production-approved)
+
+- Model card: https://huggingface.co/ballemann/PersonaLive
+- Upstream implementation: https://github.com/GVCLab/PersonaLive
+- The model card labels the released weights Apache-2.0 and describes streamable portrait animation at approximately 12 GB VRAM. It documents image-reference plus live driving input and a streaming inference path.
+- This is the strongest current low-cost starting candidate for a real human portrait-animation proof of concept: natural face/head expression animation, rather than a landmark overlay or skeleton.
+- The model card's Apache label is not sufficient on its own. Before any commercial use, audit the upstream repository license, each downloaded checkpoint, Stable Diffusion image-variation/VAE base assets, training-data terms, detector/face assets, and redistribution/service terms. Record hashes and provenance for every asset.
+- It is a portrait model, not a full-body identity-preserving replacement model. Do not advertise body, full, arbitrary movement or video-call swap as supported from this model alone.
+- Hardware: upstream describes approximately 12 GB VRAM for portrait animation. A 24 GB RTX 4090 is a sensible isolated first benchmark target, not a promise of real-time throughput or concurrent capacity.
+- Decision: eligible for a private, consented, non-customer proof-of-concept after the full asset audit. It is not yet cleared for production or customer media.
+
+### Full-body research candidates
+
+- X-Dyna (official code: https://github.com/bytedance/X-Dyna) demonstrates expressive full-human image animation with temporal consistency and face control. Its repository states a minimum 20 GB GPU memory for 16-frame generation and recommends 80 GB. The release's research-only data/weights restrictions mean it is not approved for SPEEDY LIVE commercial service.
+- LHM (https://github.com/aigc3d/LHM) reconstructs animatable 3D human representations from one image. It is not selected for the product because the desired output is a photorealistic human video, not a 3D avatar/mesh experience.
+- A separate commercially cleared full-body video-generation model is still required. Do not combine an unlicensed research checkpoint with the portrait model and call the result production-ready.
+
+### First GPU proof-of-concept budget
+
+- Use an isolated, on-demand GPU pod rather than a permanent server.
+- Initial benchmark target: NVIDIA RTX 4090 with 24 GB VRAM, private/secure host class, Linux, CUDA-compatible PyTorch, FFmpeg and encrypted private model/media storage.
+- Runpod's published Secure Cloud RTX 4090 price was $0.89/GPU-hour when reviewed on 15 December 2026. GPU price excludes storage, network transfer, taxes and any other provider charges; verify live checkout pricing before starting.
+- At that published rate, 2 hours is approximately $1.78 and 10 hours approximately $8.90 before those additional charges. Shut the pod down when not actively testing.
+- Do not use a community/interruptible host for private customer photographs. Use only synthetic test material or explicitly consented test photos for the first proof of concept.
+
+### Execution gates
+
+1. Obtain explicit approval for a capped GPU spend and provider account access.
+2. Provision one private 24 GB GPU pod; do not deploy it as a public endpoint.
+3. Audit and pin every PersonaLive source commit and model/base-weight license; reject the model if any required asset is not cleared.
+4. Install dependencies and weights on the GPU host; run a consented still-photo + driving-video proof of concept and save output privately.
+5. Measure identity preservation, natural blinking/mouth/head motion, flicker, frame rate, latency, VRAM and failure cases.
+6. Only after a successful benchmark, implement the authenticated GPU service adapter and connect the website/API.
+7. Treat full-body, video swap and live-call transformation as separate qualification tracks. Do not enable modes based on the portrait benchmark.
+
+No GPU host is provisioned by this review. No model weights or customer media have been downloaded to a GPU provider.
