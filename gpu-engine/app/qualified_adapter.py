@@ -17,6 +17,7 @@ from .qualification import QualificationError, validate_qualification_report
 class CandidateAdapter(Protocol):
     async def status(self) -> AdapterStatus: ...
     async def infer(self, *, mode: str, source: bytes, identity: bytes) -> bytes: ...
+    async def animate_portrait(self, *, identity_image: bytes, driving_video: bytes) -> bytes: ...
 
 
 class QualifiedAdapter:
@@ -71,6 +72,15 @@ class QualifiedAdapter:
         if not status.loaded or mode not in status.qualified_modes:
             raise RuntimeError("Inference is disabled because this model mode is not qualified.")
         return await self._candidate.infer(mode=mode, source=source, identity=identity)
+
+    async def animate_portrait(self, *, identity_image: bytes, driving_video: bytes) -> bytes:
+        status = await self.status()
+        if not status.loaded or "face" not in status.qualified_modes:
+            raise RuntimeError("Portrait animation is disabled because FACE mode is not qualified.")
+        return await self._candidate.animate_portrait(
+            identity_image=identity_image,
+            driving_video=driving_video,
+        )
 
 
 def build_qualified_adapter(candidate: CandidateAdapter | None, *,
