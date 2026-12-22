@@ -1,13 +1,13 @@
 name: API checks (no deployment)
 on:
   push:
-    branches: [main, owned-live-signaling]
+    branches: [main]
   pull_request:
     branches: [main]
 permissions:
   contents: read
 concurrency:
-  group: speedy-live-api-main-${{ github.ref }}
+  group: speedy-live-api-main
   cancel-in-progress: true
 
 jobs:
@@ -26,7 +26,7 @@ jobs:
       - name: Test private GPU inference input validation
         run: |
           pip install -r gpu-engine/requirements.txt
-          cd gpu-engine && python -m pytest -q tests
+          cd gpu-engine && python -m pytest -q
 
   worker-package:
     runs-on: ubuntu-latest
@@ -79,9 +79,6 @@ jobs:
           Path("/tmp/worker-smoke-seed.sql").write_text("\n".join(statements))
           PY
           npx --prefix "$GITHUB_WORKSPACE" wrangler d1 execute speedy-live-local-check --local --config "$worker_dir/wrangler.jsonc" --file=/tmp/worker-smoke-seed.sql
-          # PyWrangler vendors runtime packages into python_modules, but its
-          # local .venv-workers is a development environment, not Worker code.
-          # Sync first, remove that environment, then start Wrangler directly.
           "$GITHUB_WORKSPACE/.venv/bin/pywrangler" sync
           test -d "$worker_dir/python_modules"
           rm -rf "$worker_dir/.venv-workers"
@@ -136,4 +133,3 @@ jobs:
         run: |
           docker image inspect speedy-live-gpu-engine:ci --format '{{.Config.User}}'
           test "$(docker image inspect speedy-live-gpu-engine:ci --format '{{.Config.User}}')" = "engine:engine"
-
