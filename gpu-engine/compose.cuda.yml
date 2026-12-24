@@ -1,0 +1,43 @@
+services:
+  speedy-live-gpu-engine:
+    build:
+      context: .
+      dockerfile: Dockerfile.cuda
+    image: speedy-live-engine:cuda
+    container_name: speedy-live-gpu-engine
+    restart: unless-stopped
+    init: true
+    user: "engine:engine"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=512m
+    environment:
+      SPEEDY_ENGINE_SERVICE_TOKEN: ${SPEEDY_ENGINE_SERVICE_TOKEN:?Set a long random service token in the host environment}
+      SPEEDY_MODEL_CHECKPOINT: /models/approved-model.pt
+      SPEEDY_MODEL_QUALIFICATION_REPORT: /models/qualification-report.json
+      SPEEDY_MODEL_QUALIFICATION_POLICY: /models/approved-policy.json
+    volumes:
+      - ${SPEEDY_MODEL_DIRECTORY:?Set the private model directory on the GPU host}:/models:ro
+    ports:
+      - "127.0.0.1:8090:8090"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
