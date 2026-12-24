@@ -85,3 +85,27 @@ passing the private service token and mounting model assets read-only. The
 container alone does not create a GPU, supply model weights, or enable inference;
 `/ready` remains not-ready until a real adapter and independently approved
 qualification evidence are installed.
+
+
+## GPU host deployment template
+
+`compose.cuda.yml` is a private-host deployment template for the CUDA image.
+It binds the service to loopback only, runs as the non-root engine user, drops
+Linux capabilities, mounts model assets read-only, and reserves NVIDIA GPUs.
+It requires Docker Compose with NVIDIA Container Toolkit support.
+
+On the GPU host, set `SPEEDY_ENGINE_SERVICE_TOKEN` to a random secret of at
+least 32 characters and `SPEEDY_MODEL_DIRECTORY` to a private directory, then
+run:
+
+```sh
+docker compose -f compose.cuda.yml up -d --build
+```
+
+The service is not exposed directly to the internet. A separately secured
+Cloudflare Tunnel or equivalent HTTPS ingress must forward to loopback port
+8090; configure the API Worker secrets `ENGINE_BASE_URL` and
+`ENGINE_SERVICE_TOKEN` with that HTTPS hostname and the same random token.
+Never place either secret in Git. The shipped adapter remains unavailable until
+a real model implementation and independently approved qualification assets
+are installed; the example mount paths alone do not enable inference.
