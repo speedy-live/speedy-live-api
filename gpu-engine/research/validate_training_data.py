@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import hmac
 from collections import Counter
 from pathlib import Path
 
+import json
 import torch
-from PIL import Image
 from torchvision import transforms
 
 from paired_dataset import PairedIdentityDataset
@@ -29,7 +30,7 @@ def verify_optional_hashes(dataset, path_fields, root: Path) -> int:
             if expected:
                 path = (root / row[field]).resolve()
                 digest = hashlib.sha256(path.read_bytes()).hexdigest()
-                if not hashlib.compare_digest(digest, expected.lower()):
+                if not hmac.compare_digest(digest, expected.lower()):
                     raise ValueError("A prepared paired-image file failed its SHA-256 check.")
                 checked += 1
     return checked
@@ -105,7 +106,7 @@ def main() -> None:
         "cuda_available": torch.cuda.is_available(),
         "note": "Aggregate metadata only; no personal image or identity data printed.",
     }
-    print(report)
+    print(json.dumps(report, indent=2))
 
 
 if __name__ == "__main__":
