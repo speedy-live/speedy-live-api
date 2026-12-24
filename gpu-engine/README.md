@@ -67,3 +67,21 @@ checkpoint hashes and private runner output paths only. No GPU runner or
 training data is provisioned by this repository. The workflow cannot be run
 successfully until the operator provisions the labelled runner and the required
 private datasets. Research checkpoints do not enable customer modes.
+
+
+## CUDA runtime image (GPU deployment foundation)
+
+`Dockerfile.cuda` is the CUDA-enabled counterpart to the lightweight CPU
+smoke-test image. It starts from a CUDA 12.4 / cuDNN 9 PyTorch runtime image,
+keeps the service non-root, and provides the GPU-enabled PyTorch runtime needed
+by a future owned model adapter. Build it with:
+
+```sh
+docker build -f gpu-engine/Dockerfile.cuda -t speedy-live-engine:cuda gpu-engine
+```
+
+Run it on a host with a compatible NVIDIA driver and NVIDIA Container Toolkit,
+passing the private service token and mounting model assets read-only. The
+container alone does not create a GPU, supply model weights, or enable inference;
+`/ready` remains not-ready until a real adapter and independently approved
+qualification evidence are installed.
