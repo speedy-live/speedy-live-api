@@ -290,6 +290,18 @@ async def ready(request: Request):
         )
     except Exception as exc:
         crypto_checks["pbkdf2"] = False
+    # The local Worker smoke environment enables DEBUG. Exercise the full
+    # account-hash cost there so login stalls can be separated from D1/route
+    # behavior. Production readiness checks retain the lightweight self-test.
+    if str(getattr(env, "DEBUG", "")).lower() == "true":
+        try:
+            crypto_checks["pbkdf2_account_cost"] = (
+                await pbkdf2_sha256(
+                    "worker-self-test", b"0123456789abcdef", 310_000
+                ) == "3456eb5cf3ceec2a34d91ba4be9e43767e292accb2531062842010b72bd5d54d"
+            )
+        except Exception:
+            crypto_checks["pbkdf2_account_cost"] = False
     crypto_ok = all(crypto_checks.values())
     d1_query_ok = False
     if env and getattr(env, "DB", None):
