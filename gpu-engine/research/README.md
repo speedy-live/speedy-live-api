@@ -162,3 +162,43 @@ analysis across pose, age, lighting and occlusion; threshold calibration;
 bias and privacy review; adversarial testing; and self-hosted GPU benchmarks.
 It is not wired to the inference adapter and must not be used for customer
 identity matching or advertised as a qualified feature.
+
+
+## Run the private CUDA training container
+
+The repository includes a CUDA development image and a guarded launcher. Build
+it on a host with Docker; the host must have a compatible NVIDIA driver and
+NVIDIA Container Toolkit installed:
+
+```sh
+cd gpu-engine/research
+docker build -t speedy-live-research:cuda .
+```
+
+Keep datasets, manifests, registry and signing key outside the repository.
+Prepare the three private datasets using the schemas documented above. The
+manifest for each dataset must be stored inside its corresponding root
+directory. Then run the container, mounting each private dataset read-only
+and a separate private output directory:
+
+```sh
+docker run --rm --gpus all \
+  -e SPEEDY_DATA_PROVENANCE_KEY \
+  -e PAIRED_ROOT=/data/paired -e PAIRED_MANIFEST=/data/paired/manifest.csv \
+  -e IDENTITY_ROOT=/data/identity -e IDENTITY_MANIFEST=/data/identity/manifest.csv \
+  -e LANDMARK_ROOT=/data/landmarks -e LANDMARK_MANIFEST=/data/landmarks/manifest.csv \
+  -e PROVENANCE_REGISTRY=/data/registry/approved.json \
+  -e OUTPUT_DIR=/models/run-001 -e EPOCHS=10 \
+  -v /secure/paired:/data/paired:ro \
+  -v /secure/identity:/data/identity:ro \
+  -v /secure/landmarks:/data/landmarks:ro \
+  -v /secure/registry:/data/registry:ro \
+  -v /secure/model-output:/models \
+  speedy-live-research:cuda
+```
+
+The launcher refuses to run without CUDA, all dataset paths and a signing key
+of at least 32 bytes. Never put the signing key directly in shell history;
+provide it through a protected environment/secret manager. Start with a short
+test run and monitor GPU memory and disk use. Stop the rented instance when
+the run and checkpoint verification are complete. Outputs remain research-only.
