@@ -40,6 +40,14 @@ PY
 command -v nvidia-smi >/dev/null 2>&1 || { echo "nvidia-smi is unavailable; check NVIDIA container runtime." >&2; exit 2; }
 nvidia-smi
 
+# Validate signed consent, commercial licenses, manifests, image decoding,
+# identity-batch feasibility and prepared-image hashes before spending GPU time.
+python validate_training_data.py \
+  --paired-root "$PAIRED_ROOT" --paired-manifest "$PAIRED_MANIFEST" \
+  --identity-root "$IDENTITY_ROOT" --identity-manifest "$IDENTITY_MANIFEST" \
+  --landmark-root "$LANDMARK_ROOT" --landmark-manifest "$LANDMARK_MANIFEST" \
+  --provenance "$PROVENANCE_REGISTRY"
+
 mkdir -p "$OUTPUT_DIR"
 chmod 700 "$OUTPUT_DIR"
 
